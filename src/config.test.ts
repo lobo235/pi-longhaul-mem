@@ -96,6 +96,14 @@ test("a lessonsFile is honoured when it is a non-empty string", () => {
   assert.equal(config.lessonsFile, "MYLESSONS.md");
 });
 
+test("a lessonsFile inside .git/ is not the project's file: it falls back with a warning (re-review security 4)", () => {
+  for (const file of [".git/config", ".git", "hooks/.git/x", ".GIT/config"]) {
+    const config = loadMemConfig({ ...base, readFile: fakeFs({ [USER]: JSON.stringify({ lessonsFile: file }) }) });
+    assert.equal(config.lessonsFile, "LESSONS.md", `${file}: .git is the repository's, not the project's text`);
+    assert.ok(config.warnings.some((w) => w.includes(file)), `${file}: the fallback warns`);
+  }
+});
+
 test("an empty lessonsFile string is invalid and warns", () => {
   const config = loadMemConfig({ ...base, readFile: fakeFs({ [USER]: '{"lessonsFile": ""}' }) });
   assert.equal(config.lessonsFile, "LESSONS.md");
@@ -168,6 +176,50 @@ test("offFolders matches the exact folder only: a subdirectory keeps its own doo
     readFile: fakeFs({ [USER]: '{"offFolders": ["/proj"]}' }),
   });
   assert.equal(config.level, "full");
+});
+
+test("offFolders entries are expanded, realpathed, and warned on when not absolute (item 5)", () => {
+  // A table: each entry is what the user wrote, each case what mem must do with it. The regressions
+  // this pins are the two old bugs — `~/x` never expanded (so it silently never matched) and a
+  // relative entry resolving against the cwd (so `"."` turned mem off in every folder).
+  const cases: Array<{ entry: string; cwd: string; off: boolean; warned?: boolean }> = [
+    { entry: "/proj", cwd: "/proj", off: true }, // exact match
+    { entry: "~/proj", cwd: "/home/u/proj", off: true }, // ~ expands against homeDir
+    { entry: "~", cwd: "/home/u", off: true }, // the home directory itself
+    { entry: "proj", cwd: "/proj", off: false, warned: true }, // relative: warn and skip, never resolve against cwd
+    { entry: ".", cwd: "/proj", off: false, warned: true }, // "." no longer turns mem off everywhere
+    { entry: "/other", cwd: "/proj", off: false }, // a different folder: no match, no warning
+    { entry: "/gone", cwd: "/gone", off: true }, // a stale entry: the resolve() fallback still exact-matches
+  ];
+  for (const { entry, cwd, off, warned } of cases) {
+    const config = loadMemConfig({
+      cwd,
+      homeDir: "/home/u",
+      readFile: fakeFs({ [USER]: `{"offFolders": [${JSON.stringify(entry)}]}` }),
+    });
+    assert.equal(config.level, off ? "off" : "full", `entry ${JSON.stringify(entry)} in cwd ${JSON.stringify(cwd)}`);
+    if (warned) assert.match(config.warnings[0]!, /not an absolute path/u, `entry ${JSON.stringify(entry)} must warn`);
+    else assert.equal(config.warnings.length, 0, `entry ${JSON.stringify(entry)} must not warn`);
+  }
+});
+
+test("offFolders matches on real paths: a symlinked cwd matches the entry (item 5)", async () => {
+  const fs = await import("node:fs/promises");
+  const dir = await fs.mkdtemp(join(tmpdir(), "mem-off-"));
+  try {
+    const real = join(dir, "real");
+    const link = join(dir, "link");
+    await fs.mkdir(real);
+    await fs.symlink(real, link); // the cwd is the symlink, the entry names the real path
+    const config = loadMemConfig({
+      cwd: link,
+      homeDir: dir,
+      readFile: fakeFs({ [join(dir, ".pi", "agent", "pi-longhaul-mem.json")]: `{"offFolders": [${JSON.stringify(real)}]}` }),
+    });
+    assert.equal(config.level, "off", "realpath comparison: symlink and target are the same folder");
+  } finally {
+    await fs.rm(dir, { recursive: true });
+  }
 });
 
 test("an invalid offFolders value warns and is ignored", () => {

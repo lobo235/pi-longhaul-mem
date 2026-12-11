@@ -32,6 +32,10 @@ test("isLessonEvent rejects wrong v, missing action, non-array evidence, bad act
   assert.equal(isLessonEvent({ ...record, action: "explode" }), false);
   assert.equal(isLessonEvent({ ...record, evidence: {} }), false);
   assert.equal(isLessonEvent({ ...record, evidence: undefined }), false);
+  // An evidence item must carry its own id: `[null]` is an array, and `lessons read` prints e.id.
+  assert.equal(isLessonEvent({ ...record, evidence: [null] }), false);
+  assert.equal(isLessonEvent({ ...record, evidence: [{ kind: "user", text: "x" }] }), false); // an idless item
+  assert.equal(isLessonEvent({ ...record, evidence: [{ id: "u1", kind: "user", text: "x" }] }), true);
   assert.equal(isLessonEvent({ text: "no shape" }), false);
 });
 

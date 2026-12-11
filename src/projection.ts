@@ -39,6 +39,24 @@ export interface ProjectionInput {
 }
 
 /**
+ * A retirement naming an id mem never created: transcripts from before mem hold lessons-wiki ids
+ * (L9) (review item 3). The retirement is not applied — mem cannot retire what it does not hold —
+ * but it is counted and named so `lessons list` can say so instead of the rule silently coming back
+ * as current. `target` is the foreign id; `action` and `at` are the retiring event's.
+ */
+export interface ForeignRetirement {
+  target: string;
+  action: string;
+  at: string;
+}
+
+/** The projection: the lessons list plus the retirements it could not apply. */
+export interface Projection {
+  lessons: Lesson[];
+  foreignRetirements: ForeignRetirement[];
+}
+
+/**
  * The file carries no timestamps, so hand-written lessons — the user's own words, always current —
  * hold the newest timestamp in the projection. D32 ranks the file below the store's section in
  * injection order, and the renderer keeps the projection's order, so the sentinel is only the
@@ -72,12 +90,22 @@ function stripQuotes(text: string): string {
  * A LESSONS.md bullet is `- text` or `* text` with whitespace after the marker, so a thematic break
  * (`---`, `***`) and a bold label (`**Note:**`) are the file's own business, not Lessons (F9b). A
  * `>` line is the quote of the bullet above it, and only of a bullet without one yet.
+ *
+ * A fenced code block holds the file's own examples, so its bullets are not Lessons either (item
+ * 11): `* * *` and `- - -` were being read as rules whose text is a row of dashes.
  */
 function parseLessonsFile(contents: string | undefined): { text: string; quote: string | undefined }[] {
   if (!contents) return [];
   const bullets: { text: string; quote: string | undefined }[] = [];
+  let fenced = false;
   for (const line of contents.split("\n")) {
-    const quote = /^\s*>\s*(.*)$/.exec(line);
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced) continue;
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) continue; // a thematic break: * * *, - - -, ___
+    const quote = /^\s*>(.*)$/.exec(line); // no \s* after >: it overlapped the capture (CodeQL polynomial-redos); the capture is .trim()ed below
     if (quote) {
       const last = bullets.at(-1);
       if (last && last.quote === undefined && quote[1]!.trim().length > 0) last.quote = quote[1]!.trim();
@@ -89,7 +117,7 @@ function parseLessonsFile(contents: string | undefined): { text: string; quote: 
   return bullets.filter((bullet) => bullet.text.length > 0);
 }
 
-export function project(input: ProjectionInput): Lesson[] {
+export function project(input: ProjectionInput): Projection {
   // This cwd's events, well-formed, deduped: the same event arrives live on the bus and from the
   // transcript. The key is also the tie-break below, so it is computed once per event.
   const keyOf = new Map<LessonEvent, string>();
@@ -144,16 +172,20 @@ export function project(input: ProjectionInput): Lesson[] {
   // Retirements mark their target and never create a lesson of their own. A lift and an evidence
   // retirement are both action "obsolete" (pi-longhaul's liftBody); both retire the lesson. A
   // supersede also records the id that replaced its target, so the trail is read, not matched by text.
+  const foreignRetirements: ForeignRetirement[] = [];
   for (const event of events) {
     if (event.action === "supersede" && event.supersedes) {
       const target = byId.get(event.supersedes);
       if (target) {
         target.status = "superseded";
         target.supersededBy = idOfEvent.get(event);
+      } else {
+        foreignRetirements.push({ target: event.supersedes, action: event.action, at: event.at });
       }
     } else if (event.action === "obsolete" && event.target) {
       const target = byId.get(event.target);
       if (target) target.status = "lifted";
+      else foreignRetirements.push({ target: event.target, action: event.action, at: event.at });
     }
   }
 
@@ -194,5 +226,5 @@ export function project(input: ProjectionInput): Lesson[] {
     if (a.at !== b.at) return a.at < b.at ? 1 : -1;
     return Number(b.id.slice(1)) - Number(a.id.slice(1));
   });
-  return [...storeSection, ...fileLessons];
+  return { lessons: [...storeSection, ...fileLessons], foreignRetirements };
 }

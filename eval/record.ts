@@ -221,7 +221,10 @@ async function main(): Promise<number> {
 
   for (const fixture of fixtures) {
     const started = Date.now();
-    const root = path.join(os.tmpdir(), `pi-mem-eval-${fixture.name}`);
+    // The published transcripts bake their cwd in (`/tmp/pi-mem-eval-<fixture>/project`) and the
+    // projection filters events by exact cwd, so this path must not drift with TMPDIR or every
+    // recorded event is filtered out of the replay. os.tmpdir() is the drift; /tmp is the contract.
+    const root = path.join("/tmp", `pi-mem-eval-${fixture.name}`);
     fs.rmSync(root, { recursive: true, force: true }); // deterministic path: fresh every run
     const cwd = path.join(root, "project");
     fs.mkdirSync(cwd, { recursive: true });

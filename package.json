@@ -1,6 +1,6 @@
 {
   "name": "pi-longhaul-mem",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Durable cross-session memory for pi: project lessons quoted verbatim into every later session's system prompt, fed by pi-longhaul's lesson events. Opt-in; installs alongside pi-longhaul.",
   "type": "module",
   "license": "MIT",

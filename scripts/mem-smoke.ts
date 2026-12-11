@@ -7,7 +7,7 @@
  * - lesson-to-prompt (the done gate): both extensions installed, one lesson recorded in a session,
  *   a second session's prompt carries it verbatim.
  * - handwritten-file: LESSONS.md alone renders when the extension is enabled.
- * - off-switch: level off → zero injected bytes, zero tool registrations.
+ * - off-switch: level off → zero injected bytes, zero tool registrations, no bus answer.
  * - kept-event: pi-longhaul's kept query is answered, and the Lesson it accompanied is listed by
  *   the `lessons` tool in the same session.
  *
@@ -329,6 +329,12 @@ async function runScenarios(): Promise<Array<{ name: string; outcome: ScenarioOu
     if (injected) return { failure: "level off still injected memory into the prompt", requests: bodies.length };
     const registered = bodies.some((body) => toolNames(body).includes("lessons"));
     if (registered) return { failure: "level off still registered the lessons tool", requests: bodies.length };
+    // Nothing listens on the bus when off: pi-longhaul's remember result says so itself — the
+    // "no keeper" sentence appears only when askKept drew no answer (mem off, no other keeper here).
+    const unconfirmed = bodies.some((body) =>
+      (body.messages ?? []).some((message) => message.role === "tool" && textOf(message.content).includes("Nothing on this host said it keeps Lessons")),
+    );
+    if (!unconfirmed) return { failure: "level off: something answered the kept query — the bus still listens", requests: bodies.length };
     return { failure: null, requests: bodies.length };
   }));
 

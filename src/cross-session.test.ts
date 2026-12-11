@@ -221,3 +221,34 @@ test("the real reader survives a missing session dir and a vanished file", async
   const reader = createTranscriptReader({ getSessionDir: () => "/tmp/does-not-exist-lessons" });
   assert.deepEqual(await reader.list(), []);
 });
+
+test("the real reader skips non-regular session files: a fifo named *.jsonl is not a session (re-review security 6)", async () => {
+  const fs = await import("node:fs/promises");
+  const dir = await fs.mkdtemp(join(tmpdir(), "sessions-nonregular-"));
+  const good = join(dir, "t1.jsonl");
+  await fs.writeFile(good, `${JSON.stringify(lessonEntry(recordEvent({ text: "a rule" })))}\n`);
+  // A fifo is the shape that would hang open() forever — no writer ever opens it — and it is the
+  // reader's own test above that creates one; list() stats before opening, so it never hangs.
+  execFileSync("mkfifo", [join(dir, "pipe.jsonl")]);
+  const reader = createTranscriptReader({ getSessionDir: () => dir });
+  const sessions = await reader.list();
+  assert.equal(sessions.length, 1, "a non-regular file is not a session, and must not reach open()");
+  assert.equal(sessions[0]!.path, good);
+  await fs.rm(dir, { recursive: true });
+});
+
+test("a giant line with no marker does not hide its neighbours (re-review security 6)", async () => {
+  const fs = await import("node:fs/promises");
+  const dir = await fs.mkdtemp(join(tmpdir(), "sessions-huge-"));
+  const file = join(dir, "t1.jsonl");
+  const before = JSON.stringify(lessonEntry(recordEvent({ text: "before the giant line" })));
+  const after = JSON.stringify(lessonEntry(recordEvent({ text: "after the giant line" })));
+  // A 5 MiB line carrying no marker: held as chunk views, searched once, skipped at its newline —
+  // no cap is involved (the cap story belongs to the 300 MB unterminated-line measurement) — while
+  // the lines around it still parse.
+  await fs.writeFile(file, `${before}\n${"a".repeat(5 * 1024 * 1024)}\n${after}\n`);
+  const reader = createTranscriptReader({ getSessionDir: () => dir });
+  const branch = (await reader.open(file)).getBranch();
+  assert.deepEqual(branch.map((e) => (e.type === "custom" ? (e.data as { text?: string }).text : e.type)), ["before the giant line", "after the giant line"]);
+  await fs.rm(dir, { recursive: true });
+});

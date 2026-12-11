@@ -11,7 +11,13 @@
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import type { Lesson, LessonEvent } from "./projection.ts";
+import type { ForeignRetirement, Lesson, LessonEvent } from "./projection.ts";
+
+/** "N retirement(s) name(s) Lessons from another keeper; not applied" — the one sentence, both doors (item 15). */
+export function foreignRetirementSentence(retirements: readonly ForeignRetirement[]): string {
+  const n = retirements.length;
+  return `${n} retirement${n === 1 ? "" : "s"} name${n === 1 ? "s" : ""} Lessons from another keeper; not applied`;
+}
 
 const PARAMETERS = Type.Object({
   mode: Type.Union([Type.Literal("list"), Type.Literal("read")], {
@@ -25,16 +31,28 @@ const PARAMETERS = Type.Object({
  * is the listing order — what the model saw first, it finds first. `events` carries the raw lesson
  * events so read can show a lesson's history (MH-6); list does not need them.
  */
-export function formatLessons(lessons: readonly Lesson[], mode: "list" | "read", id?: string, events: readonly LessonEvent[] = []): string {
-  if (lessons.length === 0) return "No lessons yet for this directory.";
+export function formatLessons(
+  lessons: readonly Lesson[],
+  mode: "list" | "read",
+  id?: string,
+  events: readonly LessonEvent[] = [],
+  foreignRetirements: readonly ForeignRetirement[] = [],
+): string {
+  // Review item 3: a retirement naming another keeper's id is not applied — say so, once, under the
+  // listing, so the model (and the person reading it) knows those rules came back, not that mem hid them.
+  const foreignNote =
+    foreignRetirements.length > 0
+      ? `\nNote: ${foreignRetirementSentence(foreignRetirements)} (${[...new Set(foreignRetirements.map((r) => r.target))].sort().join(", ")}).`
+      : "";
+  if (lessons.length === 0) return `No lessons yet for this directory.${foreignNote}`;
   if (mode === "read" && id) {
     const lesson = lessons.find((l) => l.id === id);
     if (lesson) return readOne(lesson, id, events, lessons);
     // Unknown id: name it and the nearest ids — the failure posture, not an error page.
     const nearest = lessons.map((l) => l.id).slice(0, 5).join(", ");
-    return `No lesson ${id}. Nearest: ${nearest}.`;
+    return `No lesson ${id}. Nearest: ${nearest}.${foreignNote}`;
   }
-  return lessons.map((lesson) => `- [${lesson.id}] (${lesson.status}) ${lesson.text ?? "(evidence only)"}`).join("\n");
+  return lessons.map((lesson) => `- [${lesson.id}] (${lesson.status}) ${lesson.text ?? "(evidence only)"}`).join("\n") + foreignNote;
 }
 
 /** One lesson in full: its words, its quote, its evidence, and its history — every version naming it. */
@@ -66,7 +84,7 @@ function readOne(lesson: Lesson, id: string, events: readonly LessonEvent[], les
  * The tool definition `pi.registerTool` takes. A factory so the runtime wiring (index.ts) passes
  * the session's current projection, and the unit tests pass a fixture one.
  */
-export function lessonsToolDefinition(provide: () => { lessons: readonly Lesson[]; events: readonly LessonEvent[] }): {
+export function lessonsToolDefinition(provide: () => { lessons: readonly Lesson[]; events: readonly LessonEvent[]; foreignRetirements?: readonly ForeignRetirement[] }): {
   name: string;
   label: string;
   description: string;
@@ -87,13 +105,13 @@ export function lessonsToolDefinition(provide: () => { lessons: readonly Lesson[
     executionMode: "parallel",
     async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
       const { mode, id } = params as { mode?: "list" | "read"; id?: string };
-      const { lessons, events } = provide();
-      const text = formatLessons(lessons, mode === "read" ? "read" : "list", id, events);
+      const { lessons, events, foreignRetirements } = provide();
+      const text = formatLessons(lessons, mode === "read" ? "read" : "list", id, events, foreignRetirements ?? []);
       return { content: [{ type: "text", text }], details: { total: lessons.length } };
     },
   };
 }
 
-export function registerLessonsTool(pi: ExtensionAPI, provide: () => { lessons: readonly Lesson[]; events: readonly LessonEvent[] }): void {
+export function registerLessonsTool(pi: ExtensionAPI, provide: () => { lessons: readonly Lesson[]; events: readonly LessonEvent[]; foreignRetirements?: readonly ForeignRetirement[] }): void {
   pi.registerTool(lessonsToolDefinition(provide));
 }

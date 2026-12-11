@@ -1,7 +1,7 @@
 /.pi/
+/.tmptest/
 /node_modules
 *.log
 .env
 .env.*
-/score-out/
 /*.tgz

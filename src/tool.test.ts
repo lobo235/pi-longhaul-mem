@@ -9,6 +9,11 @@ const CWD = "/proj";
 /** The projection's id for an event: its own timestamp, not its position (D124). */
 const idAt = (at: string) => `L${Date.parse(at)}`;
 
+/** The legacy surface: the projection's list, without the foreign count. */
+function lessonsOf(input: Parameters<typeof project>[0]): ReturnType<typeof project>["lessons"] {
+  return project(input).lessons;
+}
+
 function record(over: Partial<LessonEvent> & { text?: string }): LessonEvent {
   return {
     v: 1,
@@ -29,7 +34,7 @@ const lessons = project({
     record({ text: "second rule", quote: "second words", at: "2026-12-10T11:00:00.000Z" }),
     record({ action: "obsolete", target: idAt("2026-12-10T10:00:00.000Z"), at: "2026-12-10T12:00:00.000Z" }),
   ],
-});
+}).lessons;
 
 test("the tool is registered as `lessons`, read-only, with list/read modes", () => {
   const tool = lessonsToolDefinition(() => ({ lessons, events: [] }));
@@ -67,7 +72,7 @@ test("formatLessons shows history for a superseded lesson: both versions, visibl
     record({ text: "old rule", at: old }),
     record({ action: "supersede", supersedes: idAt(old), text: "new rule", at: fresh }),
   ];
-  const text = formatLessons(project({ cwd: CWD, events }), "read", idAt(old), events);
+  const text = formatLessons(lessonsOf({ cwd: CWD, events }), "read", idAt(old), events);
   assert.match(text, /old rule/);
   assert.ok(text.includes(idAt(fresh))); // the new version is named
   assert.match(text, /new rule/);
@@ -93,4 +98,14 @@ test("read without an id lists instead — a missing operand never fails a turn"
 
 test("an empty store reads as one line saying so, with history or without", () => {
   assert.match(formatLessons([], "read", "L1"), /no lessons/i);
+});
+test("list names the foreign retirements a keeper's ids leave behind (review item 3)", () => {
+  const text = formatLessons(lessons, "list", undefined, [], [
+    { target: "L9", action: "supersede", at: "2026-12-10T10:00:00.000Z" },
+    { target: "L7", action: "obsolete", at: "2026-12-10T12:00:00.000Z" },
+  ]);
+  assert.match(text, /another keeper/); // the review's wording: not applied, and not silently
+  assert.match(text, /L7/);
+  assert.match(text, /L9/);
+  assert.match(text, /2 retirements/); // the count is the review's "N retirements name Lessons..."
 });
