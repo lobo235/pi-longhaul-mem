@@ -109,8 +109,9 @@ The plan's scorecard, one row each — a scored measure or a named out-of-scope 
 
 ## Mutation testing
 
-The gate is only worth anything if it can fail. Six single-line mutants were applied to `src/`, one per
-behavior the eval claims to protect, and the full gate re-run against each (M0 is the unmutated control):
+The gate is only worth anything if it can fail. Five single-line mutants were applied to `src/`, one per
+behavior the eval claims to protect, and the full gate re-run against each. `M0` is the unmutated
+control, so the table below has six rows for five mutants; the labels skip `M4` and are not contiguous:
 
 | mutant | mutation | result |
 |---|---|---|
