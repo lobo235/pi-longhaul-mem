@@ -29,7 +29,7 @@ and settings for both ([docs/evaluation.md](docs/evaluation.md)):
 | over 12 sessions | pi-longhaul-mem | pi alone |
 |---|---|---|
 | lesson facts recovered, verbatim | **8 of 8** | 0 of 8 |
-| pollution overruns (2,000-char budget per section) | **0** | — |
+| section-budget overruns | **0 of 6 fixtures** | — |
 | startup model calls (the section renders at load) | **0** | — |
 
 ## Opt in
@@ -85,9 +85,10 @@ match — a subdirectory or worktree keeps its own door).
 ## Evaluation
 
 Six synthetic fixtures, two arms, five scored measures — fidelity, retrieval, staleness, pollution,
-cost — and one gate: `mem` ≥ `pi-default` on every measure, fidelity 100%, zero budget overruns.
-Record with `npm run eval:record`, score with `npm run eval:score`; the scored run and its model
-are reported in [docs/evaluation.md](docs/evaluation.md).
+cost — and one gate: `mem` ≥ `pi-default` on every measure, fidelity 100%, zero budget overruns. Six
+single-line mutants are applied to `src/` and the gate re-run against each, so the gate is shown to
+fail as well as pass. Record with `npm run eval:record`, score with `npm run eval:score`; the scored
+run and its model are reported in [docs/evaluation.md](docs/evaluation.md).
 
 ## Development
 
