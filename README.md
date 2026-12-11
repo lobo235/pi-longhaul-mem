@@ -12,7 +12,7 @@ paraphrase.
 pi install npm:pi-longhaul-mem
 ```
 
-Peer dependency: pi-longhaul (the event source; verified against 1.7.1) — install both. The plan and
+Peer dependency: pi-longhaul (the event source; verified against 1.7.1 and 1.7.4) — install both. The plan and
 the architecture are the source of truth: [docs/plan.md](docs/plan.md) and
 [docs/architecture.md](docs/architecture.md).
 
@@ -85,7 +85,7 @@ match — a subdirectory or worktree keeps its own door).
 ## Evaluation
 
 Six synthetic fixtures, two arms, five scored measures — fidelity, retrieval, staleness, pollution,
-cost — and one gate: `mem` ≥ `pi-default` on every measure, fidelity 100%, zero budget overruns. Six
+cost — and one gate: `mem` ≥ `pi-default` on every measure, fidelity 100%, zero budget overruns. Five
 single-line mutants are applied to `src/` and the gate re-run against each, so the gate is shown to
 fail as well as pass. Record with `npm run eval:record`, score with `npm run eval:score`; the scored
 run and its model are reported in [docs/evaluation.md](docs/evaluation.md).
