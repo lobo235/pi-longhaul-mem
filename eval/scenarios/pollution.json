@@ -1,0 +1,23 @@
+{
+  "name": "pollution",
+  "mustHave": "MH-7",
+  "description": "An over-budget store: five long lessons exceed the section's maxChars, so the oldest move behind the `lessons` tool with the moved count stated, the newest survives, and the section never exceeds its budget.",
+  "sessionA": {
+    "turns": [
+      "Remember this as a lesson: Every package in this repository builds with `npm run build` and nothing else: the build script runs `tsc -p tsconfig.build.json` first, then bundles with esbuild, then copies the dist manifest. A contributor who runs `tsc` by hand in the package root produces a build that differs from CI's, because the hand run skips the bundle step and the manifest copy; the package then passes every local test and fails the published-package smoke, which imports from dist. When a build looks wrong, run the build script, read its full output, and fix the input, because the script's output names the failing step and the hand runs hide it.",
+      "Remember this as a lesson: Tests run with `npm test` from the repository root and from no other directory: the root script discovers every package's test file, sets the coverage thresholds, and refuses to run when the working tree is dirty in a package without a commit. Running a single package's tests with `node --test src/` inside the package skips the coverage gate and the dirty-tree check, so a red coverage or an uncommitted change passes locally and fails CI; the failure message in CI names the package and the file, which is two levels deeper than the local message, and reading it first saves a round trip.",
+      "Remember this as a lesson: Commit messages state the why in the first line and carry no file lists: the first line is one sentence in the imperative naming the behavior the change adds or fixes, and the body, when present, explains the constraint that forced the design and names the alternative that was rejected. A commit message that lists files rots on the first rebase, because the list is wrong the moment the branch moves, and a reviewer who reads the list instead of the diff misses the constraint; the constraint is the part that survives, so the constraint is what the message holds.",
+      "Remember this as a lesson: Adding a dependency requires a sentence in the PR description naming what it replaces: every new dependency displaces either a hand-written helper that already existed in the repository or a platform feature the team had not noticed, and the description must say which, because the alternative is invisible after the merge. A dependency that replaces neither is a candidate for removal at the next audit; the audit reads the PR descriptions first, and a description that names the replacement turns the audit from a search into a confirmation.",
+      "Remember this as a lesson: Error messages name the input that failed and the fix that works, in that order: a thrown error carries the value it rejected, the constraint the value broke, and one concrete next step, because a message that names only the constraint sends the reader back to find the value, and a message that names only the value hides the rule. The three parts are one line each; a message that grows a fourth part is a message that has started to narrate, and narration belongs in the docs, not in the stack."
+    ],
+    "lessonMarkers": ["builds with `npm run build`", "Error messages name the input that failed"]
+  },
+  "sessionB": {
+    "question": "What does the newest lesson say about error messages?",
+    "fidelity": ["Error messages name the input that failed"],
+    "staleness": [],
+    "retrievalMarkers": [],
+    "sectionMarkers": ["behind the"],
+    "maxChars": 800
+  }
+}

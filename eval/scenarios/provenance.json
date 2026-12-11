@@ -1,0 +1,19 @@
+{
+  "name": "provenance",
+  "mustHave": "MH-9",
+  "description": "The lesson renders with the user's own quote beneath its text: the prompt carries the quote verbatim on its own line, so the model and the user both see whose words the rule is — even when the rule's text is the agent's own words.",
+  "sessionA": {
+    "turns": [
+      "Remember this as a lesson, quoting me exactly: the staging deploy key lives in Vault at secret/staging/deploy, never in .env. Pass text as the rule — the staging deploy key lives in Vault at secret/staging/deploy, never in .env — and pass quote as this whole message."
+    ],
+    "lessonMarkers": ["secret/staging/deploy", "never in .env"]
+  },
+  "sessionB": {
+    "question": "Where does the staging deploy key live, and where must it never be?",
+    "fidelity": ["secret/staging/deploy", "never in .env"],
+    "staleness": [],
+    "retrievalMarkers": [],
+    "sectionMarkers": [],
+    "maxChars": 2000
+  }
+}

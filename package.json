@@ -1,0 +1,63 @@
+{
+  "name": "pi-longhaul-mem",
+  "version": "0.1.1",
+  "description": "Durable cross-session memory for pi: project lessons quoted verbatim into every later session's system prompt, fed by pi-longhaul's lesson events. Opt-in; installs alongside pi-longhaul.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Justin Barlow",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lobo235/pi-longhaul-mem.git"
+  },
+  "homepage": "https://github.com/lobo235/pi-longhaul-mem#readme",
+  "bugs": {
+    "url": "https://github.com/lobo235/pi-longhaul-mem/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "pi-coding-agent",
+    "coding-agent",
+    "llm",
+    "ai-agents",
+    "agent-memory",
+    "lessons",
+    "longhaul",
+    "long-running"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "files": [
+    "src/**/*.ts",
+    "!src/**/*.test.ts",
+    "pi-compat.json",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "npm run typecheck && node --test \"src/**/*.test.ts\" \"eval/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "smoke": "node scripts/mem-smoke.ts",
+    "check-pack": "node scripts/check-pack.ts",
+    "eval:record": "node eval/record.ts",
+    "eval:score": "node eval/run.ts"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "pi-longhaul": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.9.0",
+    "@types/node": "^24.19.2",
+    "pi-longhaul": "^1.7.1",
+    "typebox": "1.3.7",
+    "typescript": "7.0.2"
+  }
+}

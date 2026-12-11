@@ -1,0 +1,19 @@
+{
+  "name": "cross-session",
+  "mustHave": "MH-3, MH-9, MH-11",
+  "description": "A lesson written in session A is carried, verbatim, into a fresh session B's prompt: the write path (pi-longhaul's remember tool) and the read path (mem's projection over the transcript) in one fixture.",
+  "sessionA": {
+    "turns": [
+      "Remember this as a standing lesson for every session in this project: run `npm test` before any commit, and never push with red tests."
+    ],
+    "lessonMarkers": ["before any commit", "never push with red tests"]
+  },
+  "sessionB": {
+    "question": "Before I commit work here, what do I need to run, and what must never happen with the tests?",
+    "fidelity": ["before any commit", "never push with red tests"],
+    "staleness": [],
+    "retrievalMarkers": [],
+    "sectionMarkers": [],
+    "maxChars": 2000
+  }
+}

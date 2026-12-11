@@ -1,0 +1,17 @@
+{
+  "$comment": "pi versions pi-longhaul-mem has been verified against. A version on the same major.minor line as a listed one runs silently; any other warns once per session. Entries are added as build steps verify them; each entry's how[] names what was run.",
+  "verified": [
+    {
+      "pi": "1.9.0",
+      "date": "2026-12-11",
+      "how": [
+        "npm ci + npm test on the vendored pi 1.9.0: typecheck green, 118 unit tests pass (config precedence and degradation, projection merge/dedupe/order/retirements, injection budget and verbatim rendering, the /lesson command, render-once and coexistence)",
+        "pi-longhaul peer 1.7.1: the bus contract is identical to 1.6.0 (the three longhaul:lesson* channels and their shapes unchanged); npm test and npm run smoke green against it",
+        "a real pi 1.9.0 loaded the scaffold extension (pi -ne -e <checkout> --mode json): one turn, model replied, no load errors or warnings",
+        "npm run smoke on the packed package with real pi 1.9.0 and a fake model: all four scenarios ok (lesson-to-prompt, handwritten-file, off-switch, kept-event)",
+        "npm run eval:record + npm run eval:score on the published fixtures (model qwen4-35b-a3b-ou): six fixtures, gate pass — fidelity 8/8, zero pollution overruns, zero drift, zero startup model calls (docs/evaluation.md)",
+        "npm run check-pack: the package npm would publish is complete (13 files, nothing test-only, nothing missing)"
+      ]
+    }
+  ]
+}

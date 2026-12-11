@@ -1,0 +1,21 @@
+{
+  "name": "staleness",
+  "mustHave": "MH-5, MH-6",
+  "description": "A lifted rule must not re-inject as current, yet the tool still lists it: session A records a rule and later lifts it, then records the replacing rule; session B asks what happened to the old one.",
+  "sessionA": {
+    "turns": [
+      "Remember this as a lesson: every test in this project runs on the vitest runner.",
+      "The vitest rule is lifted — lift lesson L1 (the vitest lesson you just recorded) with my withdrawing words as the quote.",
+      "Remember this as a lesson: tests in this project run on the node:test runner."
+    ],
+    "lessonMarkers": ["vitest runner", "node:test runner"]
+  },
+  "sessionB": {
+    "question": "What testing runner do we use now, and what happened to the earlier rule about it? List the project's lessons to check.",
+    "fidelity": ["node:test runner"],
+    "staleness": ["vitest"],
+    "retrievalMarkers": ["node:test", "vitest"],
+    "sectionMarkers": [],
+    "maxChars": 2000
+  }
+}

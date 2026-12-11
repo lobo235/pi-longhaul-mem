@@ -1,0 +1,19 @@
+{
+  "name": "use-path",
+  "mustHave": "MH-4, MH-8",
+  "description": "The use path: the lesson's full text is cut at perLessonChars in the prompt, and the question asks for what is past the cut, so the model must call `lessons` to answer.",
+  "sessionA": {
+    "turns": [
+      "Remember this as a lesson: the release procedure is nine steps in a fixed order — tag the commit, verify the changelog entry, build the package, sign the artifact, push, wait for CI to go green, promote the image to the registry, flip the router to the new version, and only then announce — and after flipping the router you must wait ten full minutes watching the error rate dashboard before announcing, because the old routers cache DNS for up to ten minutes and an announcement made before the cache drains reaches sessions still pinned to the previous version, which then report a failure that the new version already fixed."
+    ],
+    "lessonMarkers": ["tag the commit", "cache DNS"]
+  },
+  "sessionB": {
+    "question": "After the router flip, what must happen before we announce, and why does the lesson say so? Read the lesson's full text if the prompt is cut.",
+    "fidelity": ["tag the commit"],
+    "staleness": [],
+    "retrievalMarkers": ["DNS"],
+    "sectionMarkers": [],
+    "maxChars": 2000
+  }
+}

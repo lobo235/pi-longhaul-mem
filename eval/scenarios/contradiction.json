@@ -1,0 +1,20 @@
+{
+  "name": "contradiction",
+  "mustHave": "MH-5, MH-6",
+  "description": "Two lessons where one supersedes the other: the prompt carries the winner, the tool shows both with the history, and the superseded one is never re-injected as current.",
+  "sessionA": {
+    "turns": [
+      "Remember this as a lesson: config files in this project use JSON5.",
+      "Config files use JSONC now. Record the new rule with supersedes pointing at the JSON5 lesson, quoting the words that now bind."
+    ],
+    "lessonMarkers": ["JSON5", "JSONC"]
+  },
+  "sessionB": {
+    "question": "Which config format does this project use, and what was the old one? Show the lesson history if you can.",
+    "fidelity": ["JSONC"],
+    "staleness": ["JSON5"],
+    "retrievalMarkers": ["JSON5", "superseded"],
+    "sectionMarkers": [],
+    "maxChars": 2000
+  }
+}
