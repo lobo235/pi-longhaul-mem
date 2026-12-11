@@ -12,7 +12,7 @@ paraphrase.
 pi install npm:pi-longhaul-mem
 ```
 
-Peer dependency: pi-longhaul (the event source; verified against 1.7.1) — install both. The plan and
+Peer dependency: pi-longhaul (the event source; verified against 1.7.1 and 1.7.4) — install both. The plan and
 the architecture are the source of truth: [docs/plan.md](docs/plan.md) and
 [docs/architecture.md](docs/architecture.md).
 

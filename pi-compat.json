@@ -7,6 +7,7 @@
       "how": [
         "npm ci + npm test on the vendored pi 1.9.0: typecheck green, 118 unit tests pass (config precedence and degradation, projection merge/dedupe/order/retirements, injection budget and verbatim rendering, the /lesson command, render-once and coexistence)",
         "pi-longhaul peer 1.7.1: the bus contract is identical to 1.6.0 (the three longhaul:lesson* channels and their shapes unchanged); npm test and npm run smoke green against it",
+        "pi-longhaul peer 1.7.4 — the version a fresh `npm install` resolves from the ^1.7.1 range, so the lock pins it and CI tests what an install gets: the bus contract is byte-identical to 1.7.1 across 1.7.1..1.7.4 (the three longhaul:lesson* channel names, LessonEvent/LessonBody v1, and the lesson-text/lesson-kept query shapes; 1.7.2-1.7.4 only hardened internal validation and widened sentFrom/repeatOf to take a Branch); npm test 120/120 and all four smoke scenarios green against it",
         "a real pi 1.9.0 loaded the scaffold extension (pi -ne -e <checkout> --mode json): one turn, model replied, no load errors or warnings",
         "npm run smoke on the packed package with real pi 1.9.0 and a fake model: all four scenarios ok (lesson-to-prompt, handwritten-file, off-switch, kept-event)",
         "npm run eval:record + npm run eval:score on the published fixtures (model qwen4-35b-a3b-ou): six fixtures, gate pass — fidelity 8/8, zero pollution overruns, zero drift, zero startup model calls (docs/evaluation.md)",
