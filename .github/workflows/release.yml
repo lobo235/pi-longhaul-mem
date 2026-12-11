@@ -23,12 +23,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the ancestry check below needs main's history
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
           # No npm cache on the release path: a cache entry saved by another run must not reach what is tested
           # and published.
           package-manager-cache: false
+      - name: The tagged commit is on main (a tag off main publishes nothing)
+        run: |
+          # The full ref, not bare `origin/main`: fetch-depth 0 fetches refs/tags/* too, and a TAG
+          # named `origin/main` resolves before the remote-tracking branch (re-review 2).
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main || { echo "tagged commit $GITHUB_SHA is not an ancestor of origin/main" >&2; exit 1; }
       - name: The tag matches package.json, and no placeholder is left
         env:
           TAG: ${{ github.ref_name }}

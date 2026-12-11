@@ -33,6 +33,11 @@ export interface Entry {
   data?: unknown;
 }
 
+// The prefilter's markers, as bytes: a marker is LESSON_ENTRY_TYPE and a line break is LF. Both are
+// searched in raw bytes so a line is decoded only when it can still be a lesson entry (item 6).
+const MARKER = Buffer.from(LESSON_ENTRY_TYPE); // a Buffer, so indexOf takes (value, start, end)
+const NEWLINE = Buffer.from("\n");
+
 export interface ScanResult {
   events: LessonEvent[];
 }
@@ -42,10 +47,12 @@ export interface ScanResult {
  * streaming reader's prefilter. A marker inside some other field's text still gets parsed, and the
  * scan's type check rejects it there.
  */
-function pushMarkerEntry(entries: Entry[], line: string): void {
-  const trimmed = line.trim();
+function pushMarkerEntry(entries: Entry[], buf: Buffer, start: number, end: number): void {
+  // The marker test is an indexOf over bytes, so a line is decoded only when it holds one: on a
+  // large folder that is the whole cost of the scan (item 6). subarray is a view, not a copy.
+  if (buf.subarray(start, end).indexOf(MARKER) === -1) return;
+  const trimmed = buf.toString("utf8", start, end).trim();
   if (!trimmed) return;
-  if (!trimmed.includes(LESSON_ENTRY_TYPE)) return;
   try {
     entries.push(JSON.parse(trimmed) as Entry);
   } catch {
@@ -109,9 +116,10 @@ async function extractFile(reader: TranscriptReader, path: string): Promise<Extr
   return { events };
 }
 
-/** LESSONS.md text, or undefined when the file does not exist or is not this repository's text. */
+/** LESSONS.md text, or undefined when the file does not exist, is not this repository's text, or
+ *  resolves inside .git/ (the repository's file, not the project's). */
 export async function readLessonsFile(path: string, root: string): Promise<string | undefined> {
-  if (!(await insideRoot(path, root))) return undefined;
+  if ((await insideRoot(path, root)) !== "inside") return undefined;
   return readBoundedTextSync(path);
 }
 
@@ -140,6 +148,9 @@ export function createTranscriptReader(sessionManager: SessionDirSource): Transc
         const path = join(sessionManager.getSessionDir(), name);
         try {
           const file = await stat(path);
+          // A directory or a fifo named *.jsonl is not a session: open() would hang on a fifo
+          // forever — no writer ever opens it (re-review 6).
+          if (!file.isFile()) continue;
           out.push({ path, modified: file.mtime, size: file.size });
         } catch {
           // vanished between readdir and stat: skip it
@@ -148,23 +159,38 @@ export function createTranscriptReader(sessionManager: SessionDirSource): Transc
       return out;
     },
     open: async (path) => {
-      // Stream in 1 MB chunks and parse only lines holding a marker (P1-5): a 1 GB transcript costs
-      // chunk-sized reads, not the whole file in memory. The partial line a boundary splits is kept
-      // and reassembled; a matching line across the boundary is still parsed whole.
+      // Stream in 1 MB chunks and parse only lines holding a marker (P1-5, item 6): the file is
+      // scanned as bytes and a line is decoded only when the marker is in it. The unfinished line
+      // stays a list of chunk views — each chunk is searched once, from its own start — so a line
+      // with no newline costs one join at its end, not a quadratic concat (re-review 6/9: one
+      // 300 MB line measured 17.6 s before, 0.23 s after). A marker or a multi-byte character
+      // split across chunks is still found whole: the line is joined before it is parsed.
       const entries: Entry[] = [];
-      let rest = "";
+      let pending: Buffer[] = []; // the unfinished line's bytes: chunk views, no copy per chunk
       try {
-        for await (const chunk of createReadStream(path, { encoding: "utf8", highWaterMark: 1024 * 1024 })) {
-          const text = rest + (chunk as string);
-          const cut = text.lastIndexOf("\n");
-          if (cut === -1) {
-            rest = text;
-            continue;
+        for await (const chunk of createReadStream(path, { highWaterMark: 1024 * 1024 })) {
+          const buf = chunk as Buffer;
+          let lineStart = 0;
+          let newline = buf.indexOf(NEWLINE);
+          while (newline !== -1) {
+            if (pending.length > 0) {
+              // The line began in an earlier chunk: join it once, now that it is complete.
+              const line = Buffer.concat([...pending, buf.subarray(lineStart, newline)]);
+              pushMarkerEntry(entries, line, 0, line.length);
+              pending = [];
+            } else {
+              pushMarkerEntry(entries, buf, lineStart, newline);
+            }
+            lineStart = newline + 1;
+            newline = buf.indexOf(NEWLINE, lineStart);
           }
-          rest = text.slice(cut + 1);
-          for (const line of text.slice(0, cut).split("\n")) pushMarkerEntry(entries, line);
+          if (lineStart < buf.length) pending.push(buf.subarray(lineStart)); // the unfinished tail: a view, not a copy
         }
-        pushMarkerEntry(entries, rest); // the file's last line, when it has no trailing newline
+        // The file's last line, when it has no trailing newline: one join, parsed whole.
+        if (pending.length > 0) {
+          const line = pending.length === 1 ? pending[0]! : Buffer.concat(pending);
+          pushMarkerEntry(entries, line, 0, line.length);
+        }
       } catch {
         // unreadable, or vanished mid-stream: the lines that made it count, the rest does not
       }
