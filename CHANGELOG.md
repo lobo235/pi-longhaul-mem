@@ -4,14 +4,6 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-
-- Verified against pi-longhaul 1.7.4 — the version a fresh `npm install` resolves from the `^1.7.1`
-  devDependency range — and the lock now pins it, so CI tests what an install gets. The bus contract
-  mem consumes is byte-identical across 1.7.1..1.7.4; the peer range stays `*`.
-
 ## [v0.1.1] - 2026-12-11
 
 ### Added
@@ -26,7 +18,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Verified against pi-longhaul 1.7.1 (the peer range stays `*`); the bus contract is identical.
+- Verified against pi-longhaul 1.7.1 and 1.7.4. The lock pins **1.7.4** — the version a fresh
+  `npm install` resolves from the `^1.7.1` devDependency range — so CI tests what an install gets;
+  the peer range stays `*`. The bus contract is byte-identical across 1.7.1..1.7.4 (the three
+  `longhaul:lesson*` channels, `LessonEvent`/`LessonBody` v1, the text/kept query shapes); 1.7.2-1.7.4
+  only hardened pi-longhaul's internal validation.
+- The mutation battery is **five** mutants plus the unmutated `M0` control, not six — the labels skip
+  `M4`, and counting the table's rows is what made README and docs/evaluation.md read as six.
 - The review pass (REVIEW.md): stable lesson ids — a lesson's timestamp, not its position; the bus
   answers pi-longhaul's lesson-text and kept queries in place; the transcript scan streams and has
   no session cap; renderer and budget fixes; `minimal` on a stable definition; the scope says
