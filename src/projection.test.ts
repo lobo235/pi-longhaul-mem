@@ -40,7 +40,6 @@ test("a record event becomes a lesson with a stable digits-only L id and its pro
   assert.equal(lessons[0]!.quote, "never use mocks");
   assert.equal(lessons[0]!.type, "rule"); // carried for the lesson-text answer
   assert.equal(lessons[0]!.status, "current");
-  assert.equal(lessons[0]!.source, "store");
   assert.deepEqual(lessons[0]!.evidence, [{ id: "u1", kind: "user", text: "the user's words" }]);
 });
 
@@ -132,133 +131,27 @@ test("events for another cwd are ignored", () => {
   assert.deepEqual(lessons, []);
 });
 
-test("the projection is a pure function of events and the file: store lessons are current, file lessons handwritten (F10)", () => {
+test("the projection is a pure function of events: store lessons are current (F10)", () => {
   // The kept answer lives on pi-longhaul's query object, not in the projection: a session that
-  // answers kept today must not render differently than tomorrow's fresh one.
+  // answers kept today must not render differently than tomorrow's fresh one. And with the LESSONS.md
+  // door retired (ADR-0004), events are the projection's only input — there is no file to merge.
   const lessons = lessonsOf({
     cwd: CWD,
-    lessonsFile: "- a file rule\n",
     events: [record({ text: "a store rule" })],
   });
-  assert.deepEqual(lessons.map((l) => [l.text, l.status]), [
-    ["a store rule", "current"],
-    ["a file rule", "handwritten"],
-  ]);
+  assert.deepEqual(lessons.map((l) => [l.text, l.status]), [["a store rule", "current"]]);
 });
 
-test("injection order: store newest-first, then handwritten lessons in file order (D32)", () => {
+test("injection order: newest-first, ties broken by id for determinism", () => {
   const lessons = lessonsOf({
     cwd: CWD,
-    lessonsFile: "- file rule one\n- file rule two\n",
     events: [
       record({ text: "older store", at: "2026-12-10T09:00:00.000Z" }),
       record({ text: "newest store", at: "2026-12-10T12:00:00.000Z" }),
       record({ text: "mid store", at: "2026-12-10T10:00:00.000Z" }),
     ],
   });
-  assert.deepEqual(lessons.map((l) => l.text), ["newest store", "mid store", "older store", "file rule one", "file rule two"]);
-});
-
-test("D32: LESSONS.md is repository text, ranked BELOW the store's newest-first section", () => {
-  // ADR-0002 keeps the file winning a conflict (words, provenance); D32 ranks it below the
-  // evidence-checked store lessons in injection order, at both layers.
-  const lessons = lessonsOf({
-    cwd: CWD,
-    lessonsFile: "- file rule one\n- file rule two\n",
-    events: [
-      record({ text: "store rule", at: "2026-12-10T10:00:00.000Z" }),
-    ],
-  });
-  assert.deepEqual(lessons.map((l) => l.text), ["store rule", "file rule one", "file rule two"]);
-});
-
-test("LESSONS.md parsing: bullets are lessons, a > line is the quote, anything else is ignored", () => {
-  const lessons = lessonsOf({
-    cwd: CWD,
-    lessonsFile: [
-      "# Lessons",
-      "",
-      "- plain `npm ci` fails on this lock",
-      "  > the user said: plain npm ci fails",
-      "",
-      "Some prose between bullets.",
-      "* a star bullet is a lesson too",
-      "  >     spaces between the marker and the text are still the quote",
-    ].join("\n"),
-  });
-  assert.deepEqual(lessons.map((l) => [l.id, l.text, l.quote, l.source, l.status]), [
-    ["H1", "plain `npm ci` fails on this lock", "the user said: plain npm ci fails", "handwritten", "handwritten"],
-    ["H2", "a star bullet is a lesson too", "spaces between the marker and the text are still the quote", "handwritten", "handwritten"],
-  ]);
-});
-
-test("LESSONS.md parsing: thematic breaks and bold labels are not lessons, and quotes are stripped (F9b)", () => {
-  const lessons = lessonsOf({
-    cwd: CWD,
-    lessonsFile: [
-      "---",
-      "**Note:** context prose, not a rule",
-      "- \"never use mocks in these tests\"",
-      "* 'the tests stay stdlib only'",
-      "***",
-    ].join("\n"),
-  });
-  assert.deepEqual(
-    lessons.map((l) => [l.id, l.text]),
-    [
-      ["H1", "never use mocks in these tests"], // surrounding quotes stripped, not doubled
-      ["H2", "the tests stay stdlib only"],
-    ],
-  );
-});
-
-test("LESSONS.md parsing: a fenced code block's bullets and `- - -` are not lessons (re-review item 14)", () => {
-  // Item 11's fix had no row that fails when undone: a fenced block holds the file's own examples,
-  // and `- - -` is a thematic break, not a rule whose text is a row of dashes.
-  const lessons = lessonsOf({
-    cwd: CWD,
-    lessonsFile: [
-      "- the real rule",
-      "```",
-      "- an example bullet, not a rule",
-      "```",
-      "- - -",
-      "* * *",
-      "- another real rule",
-    ].join("\n"),
-  });
-  assert.deepEqual(lessons.map((l) => [l.id, l.text]), [
-    ["H1", "the real rule"],
-    ["H2", "another real rule"],
-  ]);
-});
-
-test("the file wins a conflict: a store lesson with the same words is replaced by the handwritten one", () => {
-  const lessons = lessonsOf({
-    cwd: CWD,
-    lessonsFile: "-   plain   npm ci   fails   on   this   lock\n",
-    events: [record({ text: "plain npm ci fails on this lock", at: "2026-12-10T10:00:00.000Z" })],
-  });
-  assert.equal(lessons.length, 1);
-  assert.equal(lessons[0]!.source, "handwritten");
-  assert.equal(lessons[0]!.status, "handwritten");
-  assert.equal(lessons[0]!.text, "plain   npm ci   fails   on   this   lock"); // the file's own words, verbatim
-});
-
-test("the file replaces even a superseded store lesson with the same words", () => {
-  const old = record({ text: "old rule", at: "2026-12-10T09:00:00.000Z" });
-  const lessons = lessonsOf({
-    cwd: CWD,
-    lessonsFile: "- old rule\n",
-    events: [
-      old,
-      record({ action: "supersede", supersedes: idOf(old), text: "new rule", at: "2026-12-10T10:00:00.000Z" }),
-    ],
-  });
-  const byText = new Map(lessons.map((l) => [l.text, l]));
-  assert.equal(byText.get("old rule")!.status, "superseded"); // still listed: the tool must show it
-  assert.equal(byText.get("old rule")!.source, "handwritten"); // the file's words win, the retirement stands
-  assert.equal(lessons.filter((l) => l.source === "handwritten").length, 1);
+  assert.deepEqual(lessons.map((l) => l.text), ["newest store", "mid store", "older store"]);
 });
 
 test("malformed events are skipped, including a non-string text that would otherwise freeze every re-derive", () => {

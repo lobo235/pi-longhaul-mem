@@ -1,8 +1,8 @@
 /**
- * Bounded text reads (review P1-7). Repository and config files are read as regular files only,
- * at most a cap of bytes, never blocking on a device or a fifo: a symlink resolving outside the
- * root is not the project's text, and a file over the cap is skipped whole rather than truncated,
- * because a truncated read would fabricate words the file never said.
+ * Bounded text reads (review P1-7) and their append counterpart. The append path is the one the
+ * /lesson command writes through (ADR-0004): a regular file only, at most a cap of bytes, never a
+ * symlink resolving outside the root, never past the cap — a truncated or refused write would
+ * fabricate or lose the user's words.
  */
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, writeSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -11,7 +11,7 @@ import { dirname, sep } from "node:path";
 export const READ_CAP = 64 * 1024;
 
 /** The symlink refusal, worded once: the pre-open lstat check and the POSIX ELOOP both say it. */
-const SYMLINK_REFUSAL = "refused: LESSONS.md is a symlink; the bounded read never follows one, so no session would quote the bullet";
+const SYMLINK_REFUSAL = "refused: the file is a symlink; the bounded read never follows one, so the bullet would land on a file no session reads";
 
 /** True when `path`'s final component is a symlink. O_NOFOLLOW is the atomic refusal on POSIX,
  *  but Windows' open() ignores it, so this lstat check is the portable one (CI: windows-latest).
@@ -60,6 +60,8 @@ export async function insideRoot(path: string, root: string): Promise<"inside" |
   }
 }
 
+const name = (path: string): string => path.split(/[\\/]/u).pop() || path;
+
 /**
  * Append `bullet` to `path`, or refuse — the write half of the bounded read above, following its
  * rules exactly (re-review 7): a regular file only, never a symlinked final component (the read
@@ -74,14 +76,14 @@ export async function insideRoot(path: string, root: string): Promise<"inside" |
  */
 export async function appendLessonBullet(path: string, root: string, bullet: string): Promise<string> {
   const where = await insideRoot(dirname(path), root);
-  if (where === "outside") return "refused: LESSONS.md resolves outside this directory, so it is not this project's file";
-  if (where === "in-git") return "refused: LESSONS.md resolves inside .git/ — the repository's file, not this project's text (a symlinked directory reaches it too)";
+  if (where === "outside") return `refused: ${name(path)} resolves outside this directory, so it is not this project's file`;
+  if (where === "in-git") return `refused: ${name(path)} resolves inside .git/ — the repository's file, not this project's text (a symlinked directory reaches it too)`;
   if (finalComponentIsSymlink(path)) return SYMLINK_REFUSAL;
   let fd: number | undefined;
   try {
     fd = openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o644);
     const stat = fstatSync(fd);
-    if (!stat.isFile()) return "refused: LESSONS.md is not a regular file";
+    if (!stat.isFile()) return `refused: ${name(path)} is not a regular file`;
     // One bullet per line: a file whose last byte is not a newline needs one first, or the bullet
     // lands on the tail of the line above it. The fd is O_RDWR, so the tail is read from it — the
     // same fd that opened the file, not a second open by name (re-review 3). Read the tail before
@@ -95,7 +97,7 @@ export async function appendLessonBullet(path: string, root: string, bullet: str
     // The read skips an over-cap file whole, so a bullet appended past the cap would be read by no
     // session: refuse rather than write words nothing will quote (re-review 7).
     if (stat.size + (needsNewline ? 1 : 0) + Buffer.byteLength(bullet) > READ_CAP) {
-      return `refused: LESSONS.md is at or past the ${READ_CAP / 1024} KiB read cap; no session would read the bullet back`;
+      return `refused: ${name(path)} is at or past the ${READ_CAP / 1024} KiB read cap; the file would never be read whole again`;
     }
     if (needsNewline) writeSync(fd, "\n");
     writeSync(fd, bullet);
@@ -106,7 +108,7 @@ export async function appendLessonBullet(path: string, root: string, bullet: str
     if ((error as { code?: string }).code === "ELOOP") {
       return SYMLINK_REFUSAL;
     }
-    return "refused: LESSONS.md could not be appended to";
+    return `refused: ${name(path)} could not be appended to`;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }

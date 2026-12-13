@@ -87,7 +87,7 @@ The plan's scorecard, one row each — a scored measure or a named out-of-scope 
 | # | Must-have | Where it is answered |
 |---|---|---|
 | MH-1 | Explicit extraction, not silent capture | Scored: `cross-session` — session A records through `longhaul_remember`, the only writer, and session B's prompt carries the result (fidelity 2/2). Structural: ADR-0001 (no second writer). |
-| MH-2 | One write path | Named out-of-scope line: "any second write path" (plan Scope). Structural: ADR-0001; the projection consumes only longhaul events and LESSONS.md (unit tests). |
+| MH-2 | One write path | Unconditional since ADR-0004 (the hand-written door retired). Named out-of-scope line: "any second write path" (plan Scope). Structural: ADR-0001; the projection consumes only longhaul events (unit tests). |
 | MH-3 | Deterministic injection | Scored: fidelity — every fixture's mem arm, 8/8 verbatim, budget-bounded. |
 | MH-4 | A use path the model knows | Scored: retrieval — `use-path`, `staleness`, `contradiction`; the mem arm answered all three via the `lessons` tool. |
 | MH-5 | Staleness is handled | Scored: the staleness measure — `staleness` and `contradiction`, 1/1 each; a lifted rule never re-injects as current. |
@@ -138,15 +138,15 @@ each re-recorded — session B re-run with the model — and re-scored through t
 | `M9-read-broken` | `read <id>` returns only the lesson's first line | PASS |
 | `M10-ignore-bus-event` | the bus's lesson events are ignored | PASS |
 | `M11-text-unanswered` | a keeper text request goes unanswered | PASS |
-| `M12-ignore-lessons-md` | this directory's `LESSONS.md` is ignored | PASS |
+| `M12-ignore-lessons-md` | this directory's `LESSONS.md` is ignored (a mutant that predates ADR-0004; the door it mutated is now gone, so the mutant no longer compiles into a behaviour change) | PASS |
 | `M13-ignore-cwd` | the cwd filter is ignored; every directory shares one store | PASS |
 | `M14-oldest-first` | lessons render oldest-first instead of newest-first | FAIL |
 | `R5-dup-quotes` | the duplicate-quote guard inverted (`quote !== text` → `true`) | FAIL |
 
 Eight mutants break the gate and the control passes, so the gate is not vacuous. The seven that
 survive change behaviour the fixtures never exercise — the keeper answer, the quote line, `read <id>`'s
-first line, the bus's lesson events and text requests, `LESSONS.md` text, and cwd filtering — and the
-unit tests and smoke catch them.
+first line, the bus's lesson events and text requests, the rules-file text, and cwd filtering — and the
+unit tests and smoke catch them. (M12 is now historical: its `LESSONS.md` input retired with ADR-0004.)
 
 `R5-dup-quotes` is the instructive one. The first two times it ran it was **invisible**: every recorded
 lesson had `quote === text`, so inject.ts's guard never rendered a quote line and no gate could see the

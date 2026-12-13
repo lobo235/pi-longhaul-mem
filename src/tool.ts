@@ -23,12 +23,12 @@ const PARAMETERS = Type.Object({
   mode: Type.Union([Type.Literal("list"), Type.Literal("read")], {
     description: "list: every lesson with id and status. read: one lesson's full text, quote and evidence (needs `id`).",
   }),
-  id: Type.Optional(Type.String({ description: "read only: the lesson id, such as L3 or H1." })),
+  id: Type.Optional(Type.String({ description: "read only: the lesson id, such as L3." })),
 });
 
 /**
- * Pure: the text the tool answers with. The projection's order (store newest-first, then the file)
- * is the listing order — what the model saw first, it finds first. `events` carries the raw lesson
+ * Pure: the text the tool answers with. The projection's order (store newest-first) is the
+ * listing order — what the model saw first, it finds first. `events` carries the raw lesson
  * events so read can show a lesson's history (MH-6); list does not need them.
  */
 export function formatLessons(
@@ -57,7 +57,7 @@ export function formatLessons(
 
 /** One lesson in full: its words, its quote, its evidence, and its history — every version naming it. */
 function readOne(lesson: Lesson, id: string, events: readonly LessonEvent[], lessons: readonly Lesson[]): string {
-  const lines: string[] = [`[${lesson.id}] (${lesson.status}${lesson.source === "handwritten" ? ", handwritten" : ""})`, `Text: ${lesson.text ?? "(evidence only)"}`];
+  const lines: string[] = [`[${lesson.id}] (${lesson.status})`, `Text: ${lesson.text ?? "(evidence only)"}`];
   if (lesson.quote) lines.push(`Quote: ${lesson.quote}`);
   if (lesson.evidence?.length) lines.push(`Evidence: ${lesson.evidence.map((e) => `${e.id} (${e.kind}): ${e.text}`).join("; ")}`);
   if (lesson.fix) lines.push(`Fix: ${lesson.fix.id}: ${lesson.fix.text}`);
@@ -97,7 +97,7 @@ export function lessonsToolDefinition(provide: () => { lessons: readonly Lesson[
     name: "lessons",
     label: "Lessons",
     description:
-      "The durable lessons of this directory (from pi-longhaul's lesson events and this directory's LESSONS.md), injected into the prompt under a budget. list: every lesson with id and status — superseded and lifted included. read: one lesson's full text, the user quote and its evidence, with its history so a contradiction is visible. Read-only; writes nothing.",
+      "The durable lessons of this directory (from pi-longhaul's lesson events), injected into the prompt under a budget. list: every lesson with id and status — superseded and lifted included. read: one lesson's full text, the user quote and its evidence, with its history so a contradiction is visible. Read-only; writes nothing.",
     promptGuidelines: [
       "When the Lessons section is not enough, call `lessons` (mode=list, then mode=read with an id) for a lesson's full text, quote and evidence.",
     ],

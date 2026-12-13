@@ -7,9 +7,8 @@
  * control and bidi characters and escapes `<`, so a cloned repository's file cannot close pi's
  * wrapper around the section (SEC-003).
  *
- * The renderer keeps the projection's order — the store's section first, the file's below it (D32)
- * — and never re-sorts: file bullets carry a sentinel date, and a re-sort by date would lift
- * repository text above the evidence-checked store lessons (F9c).
+ * The renderer keeps the projection's order — newest-first (F10) — and never re-sorts: what the
+ * projection ranked first stays first, whatever any date says (F9c).
  *
  * The section is bounded two ways, both measured in the eval rather than assumed (MH-7): each
  * lesson's text is cut at perLessonChars with an ellipsis — the full text stays one tool call away —
@@ -19,9 +18,8 @@
  * were appended after the check). The fill stops at the first lesson that does not fit, so the
  * footer's "older" count stays true. The newest lesson always survives: cut to fit, never dropped.
  *
- * `minimal` is the repository's own notes: stable (the file is text, not a runtime event) and the
- * one door whose words are the user's own (F10). File entries are labelled "Repository notes", not
- * the user's (SEC-003).
+ * `minimal` injects nothing (ADR-0004): the hand-written door it rendered is retired — the tool
+ * stays registered, and pi-longhaul's kept answer says why the rule reaches no prompt here.
  */
 import type { Lesson } from "./projection.ts";
 
@@ -36,7 +34,6 @@ export interface RenderConfig {
 
 const HEADER = "## Lessons";
 const TOOL = "`lessons` tool";
-const REPO_LABEL = "Repository notes:";
 
 /** Control and bidi characters render as nothing but move the eye: strip them (the review's SEC-003). */
 const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
@@ -48,9 +45,11 @@ export function renderLessonsSection(lessons: readonly Lesson[], config: RenderC
   if (config.level === "off") return "";
   // Superseded and lifted lessons never inject (MH-5); they stay in the listable set for the tool.
   const eligible = lessons.filter(
-    (lesson): lesson is RenderableLesson => lesson.text !== undefined && (lesson.status === "current" || lesson.status === "handwritten"),
+    (lesson): lesson is RenderableLesson => lesson.text !== undefined && lesson.status === "current",
   );
-  const shown = config.level === "minimal" ? eligible.filter((lesson) => lesson.source === "handwritten") : eligible;
+  // `minimal` injects nothing (ADR-0004): the door it rendered is retired; the tool stays
+  // registered and the kept answer names the reason.
+  const shown = config.level === "minimal" ? [] : eligible;
   if (shown.length === 0) return ""; // nothing eligible: no bare header
 
   const cut = (text: string) => (text.length > config.perLessonChars ? text.slice(0, config.perLessonChars) + "…" : text);
@@ -66,40 +65,19 @@ export function renderLessonsSection(lessons: readonly Lesson[], config: RenderC
   };
   const sizeOf = (lines: readonly string[]) => lines.reduce((total, line) => total + 1 + line.length, 0); // newline + line
 
-  // The fill sequence is the projection's contract (D32): the store's section first, then the
-  // repository label and the file's lessons — grouped by source, never trusting the input's order
-  // to be grouped, and never re-sorted by date (F9c).
-  const repo = shown.some((lesson) => lesson.source === "handwritten");
-  const items: Array<{ kind: "label" } | { kind: "lesson"; lesson: RenderableLesson }> = [];
-  for (const lesson of shown) if (lesson.source !== "handwritten") items.push({ kind: "lesson", lesson });
-  if (repo) items.push({ kind: "label" });
-  for (const lesson of shown) if (lesson.source === "handwritten") items.push({ kind: "lesson", lesson });
-
-  // Reserve before the fill: the label, the minimal pointer, and the footer at its worst-case count
-  // (every lesson but the first behind the tool — the first is cut to fit, never dropped). A single
-  // lesson never moves, so it reserves no footer.
+  // Reserve before the fill: the footer at its worst-case count (every lesson but the first behind
+  // the tool — the first is cut to fit, never dropped). A single lesson never moves, so it reserves
+  // no footer.
   // shortcut: a budget below the header plus a bare id overflows the footer; such a budget is not real.
-  const pointer = config.level === "minimal" ? `For the rest, ask the ${TOOL}.` : "";
   const worstFooter = shown.length >= 2 ? `(${shown.length - 1} older lessons behind the ${TOOL})` : "";
-  const reserve =
-    (repo ? 1 + REPO_LABEL.length : 0) + (pointer ? 1 + pointer.length : 0) + (worstFooter ? 1 + worstFooter.length : 0);
+  const reserve = worstFooter ? 1 + worstFooter.length : 0;
   const budget = config.maxChars - reserve;
 
   const out: string[] = [HEADER];
   let used = HEADER.length;
   let rendered = 0;
   let first = true;
-  for (const item of items) {
-    if (item.kind === "label") {
-      // The label fits, or the repository moves behind the tool whole: a label with no lessons under
-      // it would be the bare header's mirror, and the file's lessons are all after it, so the fill
-      // stops here and their count lands in the footer.
-      if (used + 1 + REPO_LABEL.length > budget) break;
-      out.push(REPO_LABEL);
-      used += 1 + REPO_LABEL.length;
-      continue;
-    }
-    const lesson = item.lesson;
+  for (const lesson of shown) {
     const lines = linesOf(lesson);
     const size = sizeOf(lines);
     if (used + size <= budget) {
@@ -129,7 +107,6 @@ export function renderLessonsSection(lessons: readonly Lesson[], config: RenderC
   }
 
   const moved = shown.length - rendered;
-  if (pointer) out.push(pointer);
   if (moved > 0) out.push(`(${moved} older lesson${moved === 1 ? "" : "s"} behind the ${TOOL})`);
   return out.join("\n");
 }

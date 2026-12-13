@@ -155,14 +155,15 @@ test("on renders the lessons section: a transcript lesson verbatim into systemPr
   assert.ok(section.includes(idOf(lessonEvent()))); // the id, so the tool's read names the same lesson
 });
 
-test("LESSONS.md alone renders when the extension is on (the handwritten-file smoke)", async () => {
+test("the rules-file door is gone: AGENTS.md alone renders nothing (ADR-0004)", async () => {
+  // The harness injects AGENTS.md; the projection reads no file, so an on-level section holds only
+  // recorded Lessons. An empty store renders the empty section, not the file's words.
   const { api, handlers } = fakePi();
   const options: Sections = { sections: {} };
-  memFactory(api, { loadConfig: () => configured({ [USER]: "{}" }), reader: fakeReader({}), lessonsText: "- file rule\n" });
-  const ctx = fakeCtx([]);
-  await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, ctx);
-  await (handlers.get("before_agent_start") as (e: unknown, c: unknown) => void)({ systemPromptOptions: options }, ctx);
-  assert.ok((options.sections[LESSONS_SECTION] as string).includes("file rule"));
+  memFactory(api, { loadConfig: () => configured({ [USER]: "{}" }), reader: fakeReader({}) });
+  await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([]));
+  await (handlers.get("before_agent_start") as (e: unknown, c: unknown) => void)({ systemPromptOptions: options }, fakeCtx([]));
+  assert.equal(options.sections[LESSONS_SECTION], undefined); // no Lessons recorded: no section
 });
 
 test("a live bus event updates the projection: the tool shows it at once, the section stays frozen (item 13)", async () => {
@@ -252,20 +253,13 @@ test("mem answers the lesson-text question with a current Lesson's words and typ
   assert.equal(query.type, "rule");
 });
 
-test("an absorbed rule keeps pi-longhaul's rule guard (item 2)", async () => {
-  // LESSONS.md holds the same words, so the store Lesson is absorbed and marked handwritten. If
-  // lesson-text went unanswered for it, an `obsolete` with any evidence got through unchecked and
-  // the rule vanished from every prompt.
+test("a bus event answers lesson-text: pi-longhaul can still tell a rule from a gotcha (F5b)", async () => {
   const { api, handlers, emit, tools } = fakePi();
-  memFactory(api, {
-    loadConfig: () => configured({ [USER]: "{}" }),
-    reader: fakeReader({}),
-    lessonsText: "# Lessons\n\n- never use mocks in these tests\n",
-  });
+  memFactory(api, { loadConfig: () => configured({ [USER]: "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([]));
   emit("longhaul:lesson", lessonEvent({ text: "never use mocks in these tests", type: "rule" }));
   const listed = await (tools[0] as unknown as Tool).execute("t1", { mode: "list" });
-  assert.match(listed.content[0]!.text, /handwritten/); // it really was absorbed
+  assert.match(listed.content[0]!.text, /never use mocks in these tests/); // the projection is live
   const query = askText(emit, idOf(lessonEvent({})));
   assert.equal(query.text, "never use mocks in these tests");
   assert.equal(query.type, "rule", "pi-longhaul can still tell a rule from a gotcha");
@@ -439,40 +433,38 @@ async function realFs(dir: string, files: Record<string, string> = {}) {
   return fs;
 }
 
-test("/lesson appends to LESSONS.md on a real file, and the tool sees it at once (item 1)", async () => {
+test("/lesson appends to AGENTS.md on a real file (item 1)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-"));
-  const fs = await realFs(dir, { "LESSONS.md": "# Lessons\n\n- file rule\n" });
-  const before = await fs.readFile(join(dir, "LESSONS.md"), "utf8");
-  const { api, handlers, commands, tools } = fakePi();
+  const fs = await realFs(dir, { "AGENTS.md": "# Rules\n\n- file rule\n" });
+  const before = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
+  const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
   await commands.get("lesson")!.handler("chalk the rule", fakeCtx([], undefined, dir));
-  const after = await fs.readFile(join(dir, "LESSONS.md"), "utf8");
+  const after = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   assert.ok(after.startsWith(before), "the original bytes must survive: this is an append, not a rewrite");
   assert.ok(after.includes("- file rule"));
   assert.ok(after.includes("- chalk the rule"));
-  const listed = await (tools[0] as unknown as Tool).execute("t1", { mode: "list" });
-  assert.ok(listed.content[0]!.text.includes("chalk the rule")); // the projection is live
 });
 
 test("/lesson over a file the bounded read refused keeps every byte (item 1)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-cap-"));
-  const fs = await realFs(dir, { "LESSONS.md": `- ${"x".repeat(100)}\n`.repeat(1000) }); // ~100 KiB: over READ_CAP
-  const before = await fs.readFile(join(dir, "LESSONS.md"), "utf8");
+  const fs = await realFs(dir, { "AGENTS.md": `- ${"x".repeat(100)}\n`.repeat(1000) }); // ~100 KiB: over READ_CAP
+  const before = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   const notes: string[] = [];
   const capture = (text: string): void => { notes.push(text); };
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir, capture));
   await commands.get("lesson")!.handler("chalk the rule", fakeCtx([], undefined, dir, capture));
-  assert.equal(await fs.readFile(join(dir, "LESSONS.md"), "utf8"), before, "an over-cap file was refused by the read, so the write refuses too — every byte kept (re-review 7)");
+  assert.equal(await fs.readFile(join(dir, "AGENTS.md"), "utf8"), before, "an over-cap file was refused by the read, so the write refuses too — every byte kept (re-review 7)");
   assert.ok(notes.some((n) => n.includes("cap")), "the refusal says why");
 });
 
 test("/lesson over a symlink inside the repo refuses: the read never follows one either (item 1)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-link-"));
   const fs = await realFs(dir, { "real.md": "# Lessons\n\n- file rule\n" });
-  await fs.symlink("real.md", join(dir, "LESSONS.md"));
+  await fs.symlink("real.md", join(dir, "AGENTS.md"));
   const notes: string[] = [];
   const capture = (text: string): void => { notes.push(text); };
   const { api, handlers, commands } = fakePi();
@@ -487,13 +479,13 @@ test("/lesson over a symlink out of the repo writes nothing to the target (item 
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-out-"));
   const fs = await realFs(dir, { "real.md": "# Lessons\n\n- file rule\n" });
   const outside = await mkdtemp(join(tmpdir(), "mem-lesson-away-"));
-  await fs.writeFile(join(outside, "LESSONS.md"), "# Elsewhere\n\n- other rule\n");
-  await fs.symlink(join(outside, "LESSONS.md"), join(dir, "LESSONS.md"));
+  await fs.writeFile(join(outside, "AGENTS.md"), "# Elsewhere\n\n- other rule\n");
+  await fs.symlink(join(outside, "AGENTS.md"), join(dir, "AGENTS.md"));
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
   await commands.get("lesson")!.handler("chalk the rule", fakeCtx([], undefined, dir));
-  assert.equal(await fs.readFile(join(outside, "LESSONS.md"), "utf8"), "# Elsewhere\n\n- other rule\n", "a link out of the repo is not this repo's file to rewrite");
+  assert.equal(await fs.readFile(join(outside, "AGENTS.md"), "utf8"), "# Elsewhere\n\n- other rule\n", "a link out of the repo is not this repo's file to rewrite");
 });
 
 test("/lesson over a symlinked .git directory refuses: the repository's file is not the project's (re-review A)", async () => {
@@ -507,7 +499,7 @@ test("/lesson over a symlinked .git directory refuses: the repository's file is 
   const notes: string[] = [];
   const capture = (text: string): void => { notes.push(text); };
   const { api, handlers, commands } = fakePi();
-  memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: (path: string) => (path === join(dir, ".pi-longhaul-mem.json") ? '{"lessonsFile": "meta/config"}' : "{}") }), reader: fakeReader({}) });
+  memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: (path: string) => (path === join(dir, ".pi-longhaul-mem.json") ? '{"rulesFile": "meta/config"}' : "{}") }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir, capture));
   await commands.get("lesson")!.handler("chalk the rule", fakeCtx([], undefined, dir, capture));
   assert.equal(await fs.readFile(join(dir, ".git/config"), "utf8"), "[core]\n\trepositoryformatversion = 0\n", "the git config is untouched: a bullet there breaks git status");
@@ -516,13 +508,13 @@ test("/lesson over a symlinked .git directory refuses: the repository's file is 
 
 test("/lesson survives an edit made after session start, and two sessions both land (item 1)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-race-"));
-  const fs = await realFs(dir, { "LESSONS.md": "# Lessons\n" });
+  const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n" });
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
-  await fs.writeFile(join(dir, "LESSONS.md"), "# Lessons\n\n- written by another session\n"); // after load()
+  await fs.writeFile(join(dir, "AGENTS.md"), "# Lessons\n\n- written by another session\n"); // after load()
   await commands.get("lesson")!.handler("chalk the rule", fakeCtx([], undefined, dir));
-  const after = await fs.readFile(join(dir, "LESSONS.md"), "utf8");
+  const after = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   assert.ok(after.includes("- written by another session"), "the concurrent edit survives");
   assert.ok(after.includes("- chalk the rule"));
 });
@@ -530,29 +522,29 @@ test("/lesson survives an edit made after session start, and two sessions both l
 test("/lesson over a non-regular file (a directory) writes nothing and does not hang (item 1)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-fifo-"));
   const fs = await realFs(dir);
-  await fs.mkdir(join(dir, "LESSONS.md")); // a non-regular file: the read refused it, so the write must too
+  await fs.mkdir(join(dir, "AGENTS.md")); // a non-regular file: the read refused it, so the write must too
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
   await commands.get("lesson")!.handler("chalk the rule", fakeCtx([], undefined, dir)); // O_NONBLOCK: no hang
-  assert.ok((await fs.stat(join(dir, "LESSONS.md"))).isDirectory(), "the directory is untouched");
+  assert.ok((await fs.stat(join(dir, "AGENTS.md"))).isDirectory(), "the directory is untouched");
 });
 
 test("/lesson with empty args writes nothing", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-empty-"));
-  const fs = await realFs(dir, { "LESSONS.md": "# Lessons\n" });
-  const before = await fs.readFile(join(dir, "LESSONS.md"), "utf8");
+  const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n" });
+  const before = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
   await commands.get("lesson")!.handler("   ", fakeCtx([], undefined, dir));
-  assert.equal(await fs.readFile(join(dir, "LESSONS.md"), "utf8"), before);
+  assert.equal(await fs.readFile(join(dir, "AGENTS.md"), "utf8"), before);
 });
 
 test("off: /lesson records nothing", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-off-"));
-  const fs = await realFs(dir, { "LESSONS.md": "# Lessons\n" });
-  const before = await fs.readFile(join(dir, "LESSONS.md"), "utf8");
+  const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n" });
+  const before = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   const { api, handlers, commands } = fakePi();
   memFactory(api, {
     loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => '{"level": "off"}' }),
@@ -560,27 +552,27 @@ test("off: /lesson records nothing", async () => {
   });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
   await commands.get("lesson")!.handler("chalk the rule", fakeCtx([], undefined, dir));
-  assert.equal(await fs.readFile(join(dir, "LESSONS.md"), "utf8"), before);
+  assert.equal(await fs.readFile(join(dir, "AGENTS.md"), "utf8"), before);
 });
 
-test("/lesson creates LESSONS.md when the folder has none (re-review security 1)", async () => {
+test("/lesson creates AGENTS.md when the folder has none (re-review security 1)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-create-"));
-  const fs = await realFs(dir); // no LESSONS.md at all: the first /lesson must create it, as 0.1.1 did
+  const fs = await realFs(dir); // no AGENTS.md at all: the first /lesson must create it, as 0.1.1 did
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
   await commands.get("lesson")!.handler("x", fakeCtx([], undefined, dir));
-  assert.equal(await fs.readFile(join(dir, "LESSONS.md"), "utf8"), "- x\n");
+  assert.equal(await fs.readFile(join(dir, "AGENTS.md"), "utf8"), "- x\n");
 });
 
 test("/lesson over a file whose last byte is not a newline separates the bullet (re-review security 3)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-tail-"));
-  const fs = await realFs(dir, { "LESSONS.md": "# Lessons\n\n- file rule" }); // the file ends without a newline
+  const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n\n- file rule" }); // the file ends without a newline
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
   await commands.get("lesson")!.handler("chalk the rule", fakeCtx([], undefined, dir));
-  const after = await fs.readFile(join(dir, "LESSONS.md"), "utf8");
+  const after = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   assert.equal(after, "# Lessons\n\n- file rule\n- chalk the rule\n", "the tail byte is read through the same fd that appended, not reopened by name");
 });
 
@@ -590,15 +582,15 @@ test("/lesson's notify strips control and bidi characters from the lessonsFile (
   const notes: string[] = [];
   const capture = (text: string): void => { notes.push(text); };
   const { api, handlers, commands } = fakePi();
-  memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => '{"lessonsFile": "\u202ELESSONS.md"}' }), reader: fakeReader({}) });
+  memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => '{"lessonsFile": "\u202EAGENTS.md"}' }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir, capture));
   await commands.get("lesson")!.handler("x", fakeCtx([], undefined, dir, capture));
-  assert.ok(notes.some((n) => n.includes("Added to LESSONS.md")), "the bidi character is invisible in the notify");
+  assert.ok(notes.some((n) => n.includes("Added to AGENTS.md")), "the bidi character is invisible in the notify");
   assert.ok(!notes.some((n) => /[\u202E\u009B]/u.test(n)));
 });
 
 test("session_start's warnings reach the notify stripped of control and bidi characters (re-review items 5/14)", async () => {
-  // A cwd carrying ESC and a lessonsFile aimed into .git/: the warnings interpolate the path raw
+  // A cwd carrying ESC and a rulesFile aimed into .git/: the warnings interpolate the path raw
   // (JSON.stringify escapes ESC in values, but never C1 or bidi), so the notify is the strip point.
   const notes: string[] = [];
   const capture = (text: string): void => { notes.push(text); };
@@ -611,7 +603,7 @@ test("session_start's warnings reach the notify stripped of control and bidi cha
   });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, "/proj", capture));
   assert.ok(notes.some((n) => n.includes("offFolders")), "the invalid-value warning is shown");
-  assert.ok(notes.some((n) => n.includes("lessonsFile") && n.includes(".git/config")), "the .git warning is shown");
+  assert.ok(notes.some((n) => n.includes("rulesFile") && n.includes(".git/config")), "the .git warning is shown");
   assert.ok(!notes.some((n) => /[\u001b\u009b\u202e]/u.test(n)), "no raw ESC, C1, or bidi byte reaches the notify");
 });
 test("a foreign retirement warns at load and shows in `lessons list` (review item 3)", async () => {
@@ -649,7 +641,7 @@ test("off: a branch foreign retirement is not announced at load (re-review item 
   assert.ok(!notes.some((n) => n.includes("another keeper")), "off announces no keeper's retirements");
 });
 
-test("minimal answers kept:false with a reason: the rule survives into LESSONS.md instead of vanishing (item 7)", async () => {
+test("minimal answers kept:false with a reason: the rule survives into AGENTS.md instead of vanishing (item 7)", async () => {
   // At minimal mem injects no recorded rule, and lessons-wiki stands down — so a true answer would
   // leave the rule reaching no prompt. A false answer with a reason is the rule's other door:
   // pi-longhaul shows "not sent as a Lesson", and the rule is still recorded for the session state.
@@ -710,36 +702,37 @@ async function loadNotes(files: Record<string, string> | null): Promise<string[]
   return notes;
 }
 
-test("load warns when LESSONS.md exists but the bounded read skipped it (item 17)", async () => {
-  const overCap = await loadNotes({ "LESSONS.md": `- ${"x".repeat(100)}\n`.repeat(1000) }); // ~100 KiB: over READ_CAP
-  assert.ok(overCap.some((n) => n.includes("bounded read skipped")), `expected the skipped-file warning, got ${JSON.stringify(overCap)}`);
-  assert.ok(!(await loadNotes({ "LESSONS.md": "- a rule\n" })).some((n) => n.includes("bounded read skipped")), "a readable file warns nothing");
-  assert.ok(!(await loadNotes(null)).some((n) => n.includes("bounded read skipped")), "a first run (no file) warns nothing");
+test("the retired door: an over-cap AGENTS.md warns nothing at load (item 17)", async () => {
+  // ADR-0004: the projection reads no file at load any more, so the rules file (AGENTS.md by
+  // default) is never probed — an over-cap or unreadable one warns nothing. The warning the
+  // projection used to raise is retired with the door itself.
+  const overCap = await loadNotes({ "AGENTS.md": `- ${"x".repeat(100)}\n`.repeat(1000) }); // ~100 KiB: over READ_CAP
+  assert.ok(!overCap.some((n) => n.includes("bounded read skipped")), `the retired door warns nothing, got ${JSON.stringify(overCap)}`);
 });
 
-test("a dangling LESSONS.md symlink warns at load: the existence check must not follow the link", async () => {
-  // stat() follows the link and throws ENOENT, so a dangling symlink read as "absent" and the
-  // user got no warning — lstat() sees the link itself, which the bounded read does refuse.
+test("a dangling AGENTS.md symlink warns nothing: the door is retired (item 17)", async () => {
+  // The bounded read is no longer at load's door, so nothing probes the rules file at all: a
+  // dangling link warns nothing (and a real AGENTS.md would warn nothing either).
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-dangling-"));
   const fs = await import("node:fs/promises");
-  await fs.symlink("nowhere.md", join(dir, "LESSONS.md"));
+  await fs.symlink("nowhere.md", join(dir, "AGENTS.md"));
   const notes: string[] = [];
   const { api, handlers } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir, (text) => notes.push(text)));
-  assert.ok(notes.some((n) => n.includes("bounded read skipped")), `expected the skipped-file warning for a dangling symlink, got ${JSON.stringify(notes)}`);
+  assert.ok(!notes.some((n) => n.includes("bounded read skipped")), `a retired door warns nothing, got ${JSON.stringify(notes)}`);
 });
 
 test("/lesson collapses newlines: one call is one bullet (item 18)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mem-lesson-nl-"));
-  const fs = await realFs(dir, { "LESSONS.md": "# Lessons\n" });
+  const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n" });
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
   await (handlers.get("session_start") as (e: unknown, c: unknown) => void)({ type: "session_start", reason: "startup" }, fakeCtx([], undefined, dir));
   const ctx = fakeCtx([], undefined, dir);
   await commands.get("lesson")!.handler("first line\nsecond line\n\n```fence```", ctx);
-  const after = await fs.readFile(join(dir, "LESSONS.md"), "utf8");
+  const after = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   assert.equal(after, "# Lessons\n- first line second line ```fence```\n", "one call, one bullet: whitespace collapsed, no split lines");
   await commands.get("lesson")!.handler("  \n  ", ctx); // whitespace-only is still the usage error
-  assert.equal(await fs.readFile(join(dir, "LESSONS.md"), "utf8"), after, "a whitespace-only call writes nothing");
+  assert.equal(await fs.readFile(join(dir, "AGENTS.md"), "utf8"), after, "a whitespace-only call writes nothing");
 });
