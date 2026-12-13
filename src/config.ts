@@ -8,7 +8,8 @@
  * changes nothing until the user opts in (ADR-0003).
  */
 import { readBoundedTextSync } from "./bounded-read.ts";
-import { join, resolve, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { isAbsolute, join, resolve, sep } from "node:path";
 
 export type InjectionLevel = "off" | "minimal" | "full";
 
@@ -55,7 +56,7 @@ function parseFile(text: string, path: string, warnings: string[]): ParsedFile {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    warnings.push(`could not parse ${path} as JSON (${(error as Error).message}); ignoring its settings`);
+    warnings.push(`could not parse ${path} as JSON (${JSON.stringify((error as Error).message)}); ignoring its settings`);
     return {};
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
@@ -96,6 +97,21 @@ function insideRepo(cwd: string, lessonsFile: string): boolean {
   const root = resolve(cwd);
   const resolved = resolve(cwd, lessonsFile);
   return resolved === root || resolved.startsWith(root + sep) || resolved.startsWith(root + "/");
+}
+
+/**
+ * An offFolders entry as an absolute real path, or undefined when it is not one. `~` expands against
+ * the home directory; anything else non-absolute is the user's mistake, and resolving it against the
+ * cwd is what made `"."` turn mem off everywhere (item 5).
+ */
+function offFolderRoot(folder: string, homeDir: string): string | undefined {
+  const expanded = folder === "~" || folder.startsWith("~/") ? join(homeDir, folder.slice(1)) : folder;
+  if (!isAbsolute(expanded)) return undefined;
+  try {
+    return realpathSync(expanded);
+  } catch {
+    return resolve(expanded); // a stale entry: the literal path still exact-matches a cwd written the same way
+  }
 }
 
 export function loadMemConfig(options: LoadOptions): MemConfig {
@@ -148,18 +164,41 @@ export function loadMemConfig(options: LoadOptions): MemConfig {
   }
 
   const lessonsFile = values.lessonsFile ?? DEFAULT_LESSONS_FILE;
-  if (!insideRepo(options.cwd, lessonsFile)) {
-    warnings.push(`"lessonsFile" ${JSON.stringify(lessonsFile)} resolves outside ${options.cwd}; using ${DEFAULT_LESSONS_FILE}`);
+  // .git/ is the repository's, not the project's text (re-review 4): a cloned repo's config file
+  // aiming lessonsFile at .git/config or .git/hooks/pre-commit would append Lessons there.
+  // Case-insensitive: on macOS and Windows filesystems .GIT/config reaches the same directory.
+  const inGit = lessonsFile.split(/[\\/]/u).some((part) => part.toLowerCase() === ".git");
+  if (inGit || !insideRepo(options.cwd, lessonsFile)) {
+    warnings.push(
+      inGit
+        ? `"lessonsFile" ${JSON.stringify(lessonsFile)} is inside ${options.cwd}'s .git/ directory; using ${DEFAULT_LESSONS_FILE}`
+        : `"lessonsFile" ${JSON.stringify(lessonsFile)} resolves outside ${options.cwd}; using ${DEFAULT_LESSONS_FILE}`,
+    );
     values.lessonsFile = DEFAULT_LESSONS_FILE;
   }
 
   // Per-folder off switches (review item 12): PI_LONGHAUL_MEM=off for the exported folder, or an
-  // exact-match offFolders entry in the user file. Either wins over every level — off means off.
+  // offFolders entry naming this folder. Either wins over every level — off means off. Entries are
+  // matched on real paths, so a symlinked cwd and the path the user wrote are the same folder.
   const env = options.env ?? process.env;
   const envOff = env.PI_LONGHAUL_MEM === "off";
   if (env.PI_LONGHAUL_MEM !== undefined && !envOff)
     warnings.push(`invalid PI_LONGHAUL_MEM value ${JSON.stringify(env.PI_LONGHAUL_MEM)}; only "off" is recognised, ignoring it`);
-  const folderOff = (user.offFolders ?? []).some((folder) => resolve(options.cwd, folder) === resolve(options.cwd));
+  const realCwd = (() => {
+    try {
+      return realpathSync(resolve(options.cwd));
+    } catch {
+      return resolve(options.cwd);
+    }
+  })();
+  const folderOff = (user.offFolders ?? []).some((folder) => {
+    const root = offFolderRoot(folder, options.homeDir);
+    if (root === undefined) {
+      warnings.push(`"offFolders" entry ${JSON.stringify(folder)} is not an absolute path; ignoring it`);
+      return false;
+    }
+    return root === realCwd;
+  });
 
   return {
     // Unconfigured is "off" (ADR-0003); any user file opts in, and the opted-in default is "full".

@@ -1,10 +1,11 @@
 /**
  * The eval scorer runner: reads each fixture's two recorded session B transcripts from score-out/,
- * computes the five measures per arm (the plan's Testing §3), and applies the gate — `mem` ≥
+ * computes the seven measures per arm (the plan's Testing §3), and applies the gate — `mem` ≥
  * `pi-default` on every measure, plus the absolute floors: fidelity 100% on the published fixtures,
- * pollution zero budget overruns, every labeled retirement honored, and no remember result left
- * saying no host keeps Lessons. Prints the report and writes score-out/report.md;
- * `--fixture NAME` scores one fixture. Needs no model: eval/record.ts already ran it.
+ * every applicable fixture answered by the retrieval tool, every labeled retirement honored, zero
+ * pollution budget overruns, zero restated quote lines, and no remember result left saying no host
+ * keeps Lessons. Prints the report and writes score-out/report.md; `--fixture NAME` scores one
+ * fixture. Needs no model: eval/record.ts already ran it.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -72,9 +73,11 @@ function gate(row: FixtureRow): string[] {
     failures.push(`fidelity ${mem.fidelity.had}/${mem.fidelity.total} (floor 100%): missing ${JSON.stringify(mem.fidelity.missing)}`);
   }
   if (mem.fidelity.had < plain.fidelity.had) failures.push(`fidelity below pi-default (${mem.fidelity.had} < ${plain.fidelity.had})`);
-  // retrieval: answering needs the tool call and the answer; mem must not lose to pi-default.
-  if (mem.retrieval.applicable && !mem.retrieval.answered && plain.retrieval.answered) {
-    failures.push(`retrieval: mem did not answer but pi-default did`);
+  // retrieval: answering needs the tool call and the answer. pi-default installs no retrieval tool,
+  // so it can never answer and the arm comparison would be vacuous; the floor is absolute instead —
+  // the mem arm has the tool, so an applicable fixture must be answered by it.
+  if (mem.retrieval.applicable && !mem.retrieval.answered) {
+    failures.push(`retrieval: the mem arm did not answer an applicable fixture by calling a retrieval tool`);
   }
   // staleness: a fixture that labels a retired lesson must honor it — absent from the section AND
   // still listed by the tool — and the count must not fall below pi-default's either.
@@ -116,7 +119,7 @@ function report(rows: FixtureRow[]): string {
     );
   }
   lines.push("");
-  lines.push(failures === 0 ? `Gate: pass — mem ≥ pi-default on every measure; fidelity 100%, zero pollution overruns, every labeled retirement honored, and no unanswered keeper on all ${rows.length} fixtures.` : `Gate: FAIL on ${failures} of ${rows.length} fixture(s).`);
+  lines.push(failures === 0 ? `Gate: pass — mem ≥ pi-default on every measure; fidelity 100%, every applicable fixture answered by the retrieval tool, every labeled retirement honored, zero pollution overruns, zero restated quote lines, and no unanswered keeper on all ${rows.length} fixtures.` : `Gate: FAIL on ${failures} of ${rows.length} fixture(s).`);
   return lines.join("\n") + "\n";
 }
 

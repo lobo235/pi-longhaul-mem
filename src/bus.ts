@@ -81,6 +81,9 @@ export function isLessonEvent(value: unknown): value is LessonEvent {
   if (!isRecord(value)) return false;
   if (value.v !== 1 || typeof value.action !== "string" || !ACTIONS.includes(value.action)) return false;
   if (!Array.isArray(value.evidence)) return false;
+  // Every evidence item must carry the fields the tool prints; `[null]` passed the array check and
+  // then threw in `lessons read`.
+  if (!value.evidence.every((item: unknown) => isRecord(item) && typeof item.id === "string")) return false;
   if (typeof value.cwd !== "string" || typeof value.at !== "string" || !Number.isFinite(Date.parse(value.at))) return false;
   if (value.text !== undefined && typeof value.text !== "string") return false;
   if (value.quote !== undefined && typeof value.quote !== "string") return false;

@@ -15,14 +15,13 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { writeFile } from "node:fs/promises";
 
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { loadMemConfig, type LoadOptions, type MemConfig } from "./config.ts";
-import { project, type Lesson, type LessonEvent } from "./projection.ts";
-import { renderLessonsSection } from "./inject.ts";
-import { registerLessonsTool } from "./tool.ts";
+import { project, type ForeignRetirement, type Lesson, type LessonEvent } from "./projection.ts";
+import { renderLessonsSection, visible } from "./inject.ts";
+import { foreignRetirementSentence, registerLessonsTool } from "./tool.ts";
 import {
   isLessonEvent,
   isLessonKeptQuery,
@@ -36,6 +35,8 @@ import {
   type LessonTextQuery,
 } from "./bus.ts";
 import { createTranscriptReader, readLessonsFile, scanTranscripts, type Entry, type TranscriptReader } from "./cross-session.ts";
+import { appendLessonBullet, READ_CAP } from "./bounded-read.ts";
+import { lstat } from "node:fs/promises";
 
 /** The system-prompt section name (pi's section names are `[a-z][a-z0-9_-]*`; wrapped as <lessons>). */
 export const LESSONS_SECTION = "lessons";
@@ -63,21 +64,28 @@ export interface MemDeps {
   /** LESSONS.md text override; the real path reads config.lessonsFile under cwd. */
   lessonsText?: string;
   seedEvents?: readonly BusLessonEvent[];
-  /** Where /lesson writes; the real path writes LESSONS.md under cwd. */
-  writeFile?: (path: string, text: string) => Promise<void>;
+  /**
+   * Whether this session's transcript is on disk (item 8). `--no-session` pi runs keep none, so a
+   * recorded rule would last only for the session; the kept answer says so. Defaults to true: the
+   * real wiring passes `ctx.sessionManager.getSessionFile() !== undefined`.
+   */
+  sessionFileExists?: boolean;
 }
 
 export interface MemRuntime {
   /** Load the config, scan earlier transcripts, read LESSONS.md, derive the projection. */
-  load(): Promise<void>;
+  load(ctx?: { ui: { notify(text: string, level?: "error" | "info" | "warning"): void } }): Promise<void>;
   /** A live `longhaul:lesson` bus event: re-derive the projection the `lessons` tool reads. */
   busEvent(event: BusLessonEvent): void;
-  /** `/lesson <text>`: append the bullet to LESSONS.md and re-derive the projection. */
-  addLesson(text: string): Promise<void>;
+  /** `/lesson <text>`: append the bullet to LESSONS.md and re-derive the projection. A non-empty
+   *  return is the reason nothing was written; empty means the bullet landed. */
+  addLesson(text: string): Promise<string>;
   /** Answer pi-longhaul's kept query in place when this host keeps Lessons for that cwd. */
   kept(query: LessonKeptQuery): void;
   /** Answer pi-longhaul's lesson-text query in place, for a Lesson of mem's own that is still current. */
   text(query: LessonTextQuery): void;
+  /** The retirements naming Lessons from another keeper (review item 3): counted, not applied. */
+  foreignRetirements(): readonly ForeignRetirement[];
   /**
    * The rendered section, frozen at load() — the session's one render (item 13). Bus events update
    * the tool's projection, never this string: re-rendering mid-session would invalidate the
@@ -96,11 +104,14 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
   const events: LessonEvent[] = [...((deps.seedEvents ?? []) as readonly LessonEvent[])];
   let lessonsFile: string | undefined;
   let lessons: readonly Lesson[] = [];
+  let foreignRetirements: readonly ForeignRetirement[] = [];
   /** The session's one render (item 13): set at load() from the scan's lessons, then frozen. */
   let rendered = "";
 
   function reproject(): void {
-    lessons = project({ cwd, events, lessonsFile });
+    const projection = project({ cwd, events, lessonsFile });
+    lessons = projection.lessons;
+    foreignRetirements = projection.foreignRetirements;
   }
 
   function render(): string {
@@ -109,7 +120,7 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
   }
 
   return {
-    async load(): Promise<void> {
+    async load(ctx?: { ui: { notify(text: string, level?: "error" | "info" | "warning"): void } }): Promise<void> {
       const options = deps.loadConfig();
       cwd = options.cwd;
       config = loadMemConfig(options);
@@ -118,30 +129,73 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
         const scan = await scanTranscripts(deps.reader ?? NOOP_READER);
         events.push(...(scan.events as readonly LessonEvent[]));
         lessonsFile = deps.lessonsText ?? (await readLessonsFile(join(cwd, config.lessonsFile), cwd));
+        // Item 17: the file is there but the bounded read skipped it whole (over cap, a symlink, a
+        // non-regular file) — its bullets reach no prompt and /lesson refuses too. Say so at load,
+        // instead of the silence that made the user believe the file was being read.
+        if (deps.lessonsText === undefined && lessonsFile === undefined) {
+          try {
+            // lstat, not stat: a dangling symlink exists as a link the bounded read refuses, and
+            // stat() follows it to an ENOENT — the user would get no warning at all (re-review).
+            await lstat(join(cwd, config.lessonsFile));
+            ctx?.ui.notify(
+              visible(`${config.lessonsFile} exists but the bounded read skipped it (over the ${READ_CAP / 1024} KiB cap, a symlink, or not a regular file); none of its bullets reach a prompt`),
+              "warning",
+            );
+          } catch {
+            /* absent: the normal first-run case, nothing to warn about */
+          }
+        }
       }
       reproject();
       rendered = render(); // the one render of the session: frozen from here on (item 13)
+      // Review item 3: a retirement naming another keeper's id is not applied, but the user is told.
+      // Off claims no keeper at all, so there is nothing to announce (re-review 10).
+      if (config.level !== "off" && foreignRetirements.length > 0 && ctx) {
+        ctx.ui.notify(foreignRetirementSentence(foreignRetirements), "warning");
+      }
     },
     busEvent(event: BusLessonEvent): void {
       // shortcut: the bus carries loose JSON; project()'s validEvent is the shape check.
       events.push(event as LessonEvent);
       reproject(); // the tool's view is live; the frozen section is not re-rendered (item 13)
     },
-    async addLesson(text: string): Promise<void> {
-      if (!config) return;
+    async addLesson(text: string): Promise<string> {
+      if (!config) return "";
       const path = join(cwd, config.lessonsFile);
-      const base = lessonsFile ?? "";
-      // The file is the user's: append one bullet, keep whatever else it holds (ADR-0002).
-      const next = base.length === 0 || base.endsWith("\n") ? `${base}- ${text}\n` : `${base}\n- ${text}\n`;
-      await (deps.writeFile ?? writeFile)(path, next);
-      lessonsFile = next;
+      // The file is the user's: APPEND one bullet and keep whatever else it holds (ADR-0002). The old
+      // path rewrote `base + bullet` from the copy read at load(), so a file the bounded read
+      // refused (a symlink out, an over-cap file, a non-regular file) became one line, and an edit
+      // made after session start was lost. Appending makes every one of those cases keep its bytes.
+      const notice = await appendLessonBullet(path, cwd, `- ${text}\n`);
+      // Re-read rather than keep the string we wrote: the file on disk is the truth, and another
+      // session may have written to it since load().
+      lessonsFile = deps.lessonsText ?? (await readLessonsFile(path, cwd));
       reproject(); // the tool's view is live; the frozen section stays frozen (item 13)
+      return notice;
     },
     kept(query: LessonKeptQuery): void {
       // Off answers nothing: the Lesson still goes out, but this host claims no keeper here.
       if (!config || config.level === "off") return;
       // And only for a cwd mem actually keeps: a query about another directory is not mem's to answer.
       if (query.cwd !== cwd) return;
+      // At minimal mem injects no recorded rule, so a true answer would leave the rule reaching no
+      // prompt (item 7). A false answer with a reason is the rule's other door: pi-longhaul shows
+      // "not sent as a Lesson", and the rule is still kept for the session. An earlier listener's
+      // true stands: flipping it would drop the Lesson (re-review 8).
+      if (config.level === "minimal") {
+        if (query.kept === undefined) {
+          Object.assign(query, { kept: false, why: "minimal injects only this directory's own LESSONS.md notes; the rule reaches no prompt here" });
+        }
+        return;
+      }
+      // Item 8: --no-session pi runs keep no transcript, so a recorded rule lasts only for this
+      // session. Say so, rather than claiming a keeper nothing will remember.
+      if (deps.sessionFileExists === false) {
+        if (query.kept === undefined) {
+          Object.assign(query, { kept: false, why: "this session is not saved (--no-session); the rule lasts only for this session" });
+        }
+        return;
+      }
       // OR semantics (the seam verdict): kept=true wins, so mem writes true and never a false; a
       // prior false is overwritten, a prior true is left as it is. Load order is an accident.
       // The answer lives on pi-longhaul's query object alone: the projection is a pure function of
@@ -154,9 +208,12 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
       if (query.text !== undefined) return; // another listener already answered, and the first answer stands
       if (!config || config.level === "off") return;
       const lesson = lessons.find((candidate) => candidate.id === query.id);
-      // Only a current Lesson: a superseded or lifted one is retired precisely because its words no
-      // longer bind, and pi-longhaul checks the answer against what a later Lesson would carry.
-      if (!lesson || lesson.status !== "current") return;
+      // A Lesson pi-longhaul can still retire: current, or handwritten because LESSONS.md holds the
+      // same words (ADR-0002's absorption). Superseded and lifted are retired precisely because
+      // their words no longer bind, and pi-longhaul checks the answer against what a later Lesson
+      // would carry. Leaving an absorbed rule unanswered let an `obsolete` through unchecked and the
+      // rule vanished from every prompt (item 2).
+      if (!lesson || (lesson.status !== "current" && lesson.status !== "handwritten")) return;
       try {
         Object.assign(query, { text: lesson.text, type: lesson.type });
       } catch {
@@ -168,6 +225,7 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
     },
     lessons: () => lessons,
     events: () => events,
+    foreignRetirements: () => foreignRetirements,
     config: () => config,
   };
 }
@@ -186,7 +244,7 @@ function branchLessons(sessionManager: { getBranch(): Entry[] }): BusLessonEvent
  * The extension factory. `deps` is the test seam; the default export calls it bare and the real
  * wiring closes over ctx at session_start.
  */
-export function memFactory(pi: ExtensionAPI, deps: Partial<MemDeps> = {}): void {
+export function memFactory(pi: ExtensionAPI, deps: Omit<Partial<MemDeps>, "seedEvents"> = {}): void {
   let runtime: MemRuntime | undefined;
 
   // Factory-time bus subscriptions (the lessons-wiki pattern): pi-longhaul emits, we answer.
@@ -207,17 +265,17 @@ export function memFactory(pi: ExtensionAPI, deps: Partial<MemDeps> = {}): void 
       reader: deps.reader ?? createTranscriptReader(ctx.sessionManager),
       lessonsText: deps.lessonsText,
       seedEvents: branchLessons(ctx.sessionManager),
-      writeFile: deps.writeFile,
+      sessionFileExists: ctx.sessionManager.getSessionFile() !== undefined,
     });
-    await runtime.load();
+    await runtime.load(ctx);
     const config = runtime.config();
     // The tool registers only when the level is not off: the plan's off-switch smoke counts zero
     // tool registrations, and a registered tool costs every session's prompt — its schema and
     // guideline on every request (MH-7, MH-10, review item 14).
     if (config && config.level !== "off") {
-      registerLessonsTool(pi, () => ({ lessons: runtime?.lessons() ?? [], events: runtime?.events() ?? [] }));
+      registerLessonsTool(pi, () => ({ lessons: runtime?.lessons() ?? [], events: runtime?.events() ?? [], foreignRetirements: runtime?.foreignRetirements() ?? [] }));
     }
-    for (const warning of config?.warnings ?? []) ctx.ui.notify(warning, "warning");
+    for (const warning of config?.warnings ?? []) ctx.ui.notify(visible(warning), "warning");
   });
 
   pi.on("before_agent_start", async (event) => {
@@ -236,13 +294,18 @@ export function memFactory(pi: ExtensionAPI, deps: Partial<MemDeps> = {}): void 
         ctx.ui.notify("pi-longhaul-mem is off for this project — /lesson records nothing", "warning");
         return;
       }
-      const lesson = args.trim();
+      // One call, one bullet: a newline inside the argument would split the bullet across lines —
+      // and a stray fence in it would hide every later bullet (re-review 18). Collapse whitespace.
+      const lesson = args.replace(/\s+/gu, " ").trim();
       if (lesson.length === 0) {
         ctx.ui.notify("usage: /lesson <the lesson, in your own words>", "warning");
         return;
       }
-      await runtime.addLesson(lesson);
-      ctx.ui.notify(`Added to ${runtime.config()?.lessonsFile} — later sessions will quote it`, "info");
+      const refusal = await runtime.addLesson(lesson);
+      ctx.ui.notify(
+        visible(refusal || `Added to ${runtime.config()?.lessonsFile ?? ""} — later sessions will quote it`),
+        refusal ? "warning" : "info",
+      );
     },
   });
 }

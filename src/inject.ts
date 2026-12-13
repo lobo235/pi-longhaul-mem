@@ -40,7 +40,7 @@ const REPO_LABEL = "Repository notes:";
 
 /** Control and bidi characters render as nothing but move the eye: strip them (the review's SEC-003). */
 const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
-const visible = (text: string) => text.replace(INVISIBLE, "");
+export const visible = (text: string) => text.replace(INVISIBLE, "");
 /** A literal `<` would close pi's own wrapper around the section, so it is escaped — and `&` first. */
 const escaped = (text: string) => text.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
 

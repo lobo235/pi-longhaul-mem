@@ -58,6 +58,11 @@ Then work out:
   entry. If it does for this cwd, mem still wins wherever mem is loaded and on: lessons-wiki asks
   `longhaul:lesson-kept`, sees mem's `true`, and steps aside for the session. Say so, and let the
   person decide whether to turn mem off here instead (question 3 below).
+- **Foreign retirements.** Transcripts from before mem hold lessons-wiki ids (`L9`) mem never
+  created. A supersede or lift naming one cannot be applied — mem does not hold that Lesson — so it
+  is counted, warned about at session start, and listed by `lessons list` under
+  "Lessons from another keeper". Check for these when recommending "keep mem" (question 3): the
+  affected rules came back as current, and only the person knows which id was which.
 - **Existing lessons.** `cat LESSONS.md` if it exists: handwritten bullets are the person's own
   words and always current. Count them for the summary.
 

@@ -4,6 +4,64 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.2] - 2026-12-11
+
+### Changed
+
+- Verified against pi-longhaul **1.7.5**; the lock pins it (the `^1.7.1` range resolves to it),
+  superseding the 1.7.4 pin — 1.7.5 refuses a credential in a Lesson's own text (SEC-001) and
+  changes nothing on the bus contract, which stays byte-identical across 1.7.1..1.7.5.
+- Coexistence, refined: a retirement naming a lessons-wiki id mem never created is counted, warned
+  about, and listed by `lessons list` instead of applied — the rule comes back. At `minimal`, and on
+  a `--no-session` run, mem answers the kept query `false` with a one-line reason instead of
+  claiming a keeper nothing will remember.
+- The `off-switch` smoke now also proves nothing listens on the bus when off: pi-longhaul's remember
+  result must carry its "no keeper" sentence.
+- Doc-claim corrections from the review pass: the recording window (08:01–08:53 UTC, the published
+  transcripts' own span), the cost column's "zero startup calls" wording, the MH-7 pollution number
+  (496/800, matching the table), the v0.1.1 changelog's `parseSessionEntries` line (the scan never
+  used it) and its untracked `REVIEW.md` reference, and the README's injection bullet (the section
+  renders no evidence ids — the `lessons` tool carries those).
+- `release.yml`: `fetch-depth: 0` plus a `git merge-base --is-ancestor` check against
+  `refs/remotes/origin/main` — the full ref, so a tag literally named `origin/main` no longer
+  resolves ahead of the remote-tracking branch and lets an off-main commit publish.
+
+### Fixed
+
+- `/lesson` follows the reader's rules: a symlinked final component and an
+  over-cap file are refused with a reason, the tail byte is read from the same fd the bullet is
+  appended on, and whitespace in the argument is collapsed so one call is one bullet.
+- The startup scan no longer hangs or goes quadratic: a fifo or directory named `*.jsonl` is skipped,
+  and an unterminated line is kept as a chunk list joined once — one 300 MB line measured 17.6 s
+  before, 0.23 s after.
+- The absorbed-rule guard: a LESSONS.md rule pi-longhaul already holds is absorbed into the store
+  lesson (whitespace-normalised) and keeps pi-longhaul's guard, so neither the rule nor its text
+  reaches a prompt twice.
+- The LESSONS.md parser: a fenced code block's bullets and `- - -` / `* * *` thematic breaks are not
+  lessons.
+- Evidence-checked retirements: an `obsolete` or `lift` carrying evidence retires its target, and a
+  bus record's `evidence` must be an array.
+- Escaped warnings: control and bidi characters (ESC, C1, U+202E) are stripped from every notify, so
+  a cwd or `lessonsFile` carrying them no longer reaches the terminal raw.
+- A `minimal` or `--no-session` answer no longer overwrites an earlier keeper's `kept: true`, so a
+  lesson another store already keeps is not dropped.
+- The foreign-retirement warning stays silent when mem is off (`offFolders`, `PI_LONGHAUL_MEM=off`),
+  and a LESSONS.md the bounded read skips whole is warned about at load instead of silently.
+- A project config aiming `lessonsFile` into `.git/` falls back to LESSONS.md with a warning.
+- The eval is reproducible from a clone: `score-out/` is committed and `eval/record.ts` bakes a
+  deterministic `/tmp` cwd, so `npm run eval:score` replays the published transcripts and the gate
+  passes without re-recording.
+
+### Security
+
+- `/lesson` no longer rewrites LESSONS.md from a load-time copy: 0.1.1 appended with
+  `writeFile(path, base + bullet)`, so when the load-time read had refused the file — a symlinked
+  final component, or one over the 64 KiB cap — the file, or the symlink's target, was replaced by
+  the single new bullet, and any edit made after session start was lost. 0.1.1 users should check
+  their LESSONS.md. 0.1.2 opens once with `O_APPEND`, reads the tail byte from the same fd, and
+  refuses a symlink or an over-cap file with a reason, so concurrent edits survive and the bullet
+  lands where every session reads it back.
+
 ## [v0.1.1] - 2026-12-11
 
 ### Added
@@ -25,14 +83,13 @@ All notable changes to this project are documented here. The format follows
   only hardened pi-longhaul's internal validation.
 - The mutation battery is **five** mutants plus the unmutated `M0` control, not six — the labels skip
   `M4`, and counting the table's rows is what made README and docs/evaluation.md read as six.
-- The review pass (REVIEW.md): stable lesson ids — a lesson's timestamp, not its position; the bus
+- The review pass: stable lesson ids — a lesson's timestamp, not its position; the bus
   answers pi-longhaul's lesson-text and kept queries in place; the transcript scan streams and has
   no session cap; renderer and budget fixes; `minimal` on a stable definition; the scope says
   "this directory", not "the project"; a per-folder off switch (`PI_LONGHAUL_MEM=off`,
   `offFolders`); the section renders once at load and bus events update only the tool's view, so
   the prefix cache survives the session; the tool registers only while mem keeps the cwd;
-  shape checks at the bus boundary; lean surfaces — the renderer takes `Lesson`, the scan reuses
-  pi's `parseSessionEntries`.
+  shape checks at the bus boundary; lean surfaces — the renderer takes `Lesson`.
 - Coexistence replaces the one-keeper-per-cwd stand-down: mem never stands down — a lessons-wiki
   brief no longer silences it — and lessons-wiki yields instead, standing down for the session
   when mem answers `lesson-kept` with `true`. The bus answers above cover lesson-text and kept.

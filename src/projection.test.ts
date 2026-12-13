@@ -21,13 +21,18 @@ function record(over: Partial<LessonEvent> & { text?: string }): LessonEvent {
 /** The id contract: `L` plus the event's own timestamp in epoch ms — stable, digits only (F6). */
 const idOf = (event: LessonEvent) => `L${Date.parse(event.at)}`;
 
+/** The legacy surface: `project(...).lessons` — the projection's list, without the foreign count. */
+function lessonsOf(input: Parameters<typeof project>[0]): ReturnType<typeof project>["lessons"] {
+  return project(input).lessons;
+}
+
 test("an empty projection is empty", () => {
-  assert.deepEqual(project({ cwd: CWD }), []);
+  assert.deepEqual(lessonsOf({ cwd: CWD }), []);
 });
 
 test("a record event becomes a lesson with a stable digits-only L id and its provenance", () => {
   const event = record({ text: "never use mocks in these tests", quote: "never use mocks", at: "2026-12-10T10:00:00.000Z" });
-  const lessons = project({ cwd: CWD, events: [event] });
+  const lessons = lessonsOf({ cwd: CWD, events: [event] });
   assert.equal(lessons.length, 1);
   assert.match(lessons[0]!.id, /^L\d+$/); // pi-longhaul's guard accepts it
   assert.equal(lessons[0]!.id, idOf(event));
@@ -45,11 +50,11 @@ test("ids survive the scan window: an event's id comes from the event, not its p
   const s1 = record({ text: "use pnpm", at: "2026-08-01T00:00:00.000Z" });
   const s2a = record({ text: "never commit build/", at: "2026-11-01T00:00:00.000Z", transcriptId: "t2" });
   const s2b = record({ text: "indent with tabs", at: "2026-11-01T00:00:01.000Z", transcriptId: "t2" });
-  const full = project({ cwd: CWD, events: [s1, s2a, s2b] });
-  const aged = project({ cwd: CWD, events: [s2a, s2b] });
+  const full = lessonsOf({ cwd: CWD, events: [s1, s2a, s2b] });
+  const aged = lessonsOf({ cwd: CWD, events: [s2a, s2b] });
   assert.equal(aged.find((l) => l.text === "never commit build/")!.id, full.find((l) => l.text === "never commit build/")!.id);
   assert.equal(aged.find((l) => l.text === "indent with tabs")!.id, full.find((l) => l.text === "indent with tabs")!.id);
-  const superseded = project({
+  const superseded = lessonsOf({
     cwd: CWD,
     events: [s2a, s2b, record({ action: "supersede", supersedes: idOf(s2b), text: "indent with 2 spaces", at: "2026-12-01T00:00:00.000Z" })],
   });
@@ -60,7 +65,7 @@ test("ids survive the scan window: an event's id comes from the event, not its p
 test("two sessions in one repo mint distinct ids (F7)", () => {
   const a = record({ text: "session A's rule", at: "2026-12-10T10:00:00.000Z", transcriptId: "t1" });
   const b = record({ text: "session B's rule", at: "2026-12-10T10:00:00.000Z", transcriptId: "t2" }); // same millisecond
-  const lessons = project({ cwd: CWD, events: [a, b] });
+  const lessons = lessonsOf({ cwd: CWD, events: [a, b] });
   assert.equal(lessons.length, 2);
   assert.notEqual(lessons.find((l) => l.text === "session A's rule")!.id, lessons.find((l) => l.text === "session B's rule")!.id);
   for (const lesson of lessons) assert.match(lesson.id, /^L\d+$/);
@@ -68,13 +73,13 @@ test("two sessions in one repo mint distinct ids (F7)", () => {
 
 test("the same event seen live and on the transcript is one lesson", () => {
   const event = record({ text: "one write path" });
-  const lessons = project({ cwd: CWD, events: [event, { ...event }] });
+  const lessons = lessonsOf({ cwd: CWD, events: [event, { ...event }] });
   assert.equal(lessons.length, 1);
 });
 
 test("a supersede creates the new lesson and marks the target superseded, naming the successor", () => {
   const old = record({ text: "old rule", at: "2026-12-10T10:00:00.000Z" });
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     events: [
       old,
@@ -97,7 +102,7 @@ test("obsolete retires the target — a lift and an evidence retirement alike", 
   ];
   for (const retirement of retirements) {
     const event = record({ text: "a rule", at: "2026-12-10T10:00:00.000Z" });
-    const lessons = project({
+    const lessons = lessonsOf({
       cwd: CWD,
       events: [event, record({ action: "obsolete", target: idOf(event), text: undefined, at: "2026-12-10T11:00:00.000Z", ...retirement })],
     });
@@ -108,14 +113,14 @@ test("obsolete retires the target — a lift and an evidence retirement alike", 
 });
 
 test("a supersede or a retirement naming an unknown id still behaves, unmarked", () => {
-  const superseded = project({
+  const superseded = lessonsOf({
     cwd: CWD,
     events: [record({ action: "supersede", supersedes: "L9", text: "orphan change", at: "2026-12-10T10:00:00.000Z" })],
   });
   assert.equal(superseded.length, 1);
   assert.equal(superseded[0]!.text, "orphan change");
   assert.notEqual(superseded[0]!.status, "superseded");
-  const retired = project({
+  const retired = lessonsOf({
     cwd: CWD,
     events: [record({ action: "obsolete", target: "L9", text: undefined, at: "2026-12-10T10:00:00.000Z" })],
   });
@@ -123,14 +128,14 @@ test("a supersede or a retirement naming an unknown id still behaves, unmarked",
 });
 
 test("events for another cwd are ignored", () => {
-  const lessons = project({ cwd: CWD, events: [record({ text: "elsewhere", cwd: "/other" })] });
+  const lessons = lessonsOf({ cwd: CWD, events: [record({ text: "elsewhere", cwd: "/other" })] });
   assert.deepEqual(lessons, []);
 });
 
 test("the projection is a pure function of events and the file: store lessons are current, file lessons handwritten (F10)", () => {
   // The kept answer lives on pi-longhaul's query object, not in the projection: a session that
   // answers kept today must not render differently than tomorrow's fresh one.
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     lessonsFile: "- a file rule\n",
     events: [record({ text: "a store rule" })],
@@ -142,7 +147,7 @@ test("the projection is a pure function of events and the file: store lessons ar
 });
 
 test("injection order: store newest-first, then handwritten lessons in file order (D32)", () => {
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     lessonsFile: "- file rule one\n- file rule two\n",
     events: [
@@ -157,7 +162,7 @@ test("injection order: store newest-first, then handwritten lessons in file orde
 test("D32: LESSONS.md is repository text, ranked BELOW the store's newest-first section", () => {
   // ADR-0002 keeps the file winning a conflict (words, provenance); D32 ranks it below the
   // evidence-checked store lessons in injection order, at both layers.
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     lessonsFile: "- file rule one\n- file rule two\n",
     events: [
@@ -168,7 +173,7 @@ test("D32: LESSONS.md is repository text, ranked BELOW the store's newest-first 
 });
 
 test("LESSONS.md parsing: bullets are lessons, a > line is the quote, anything else is ignored", () => {
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     lessonsFile: [
       "# Lessons",
@@ -178,16 +183,17 @@ test("LESSONS.md parsing: bullets are lessons, a > line is the quote, anything e
       "",
       "Some prose between bullets.",
       "* a star bullet is a lesson too",
+      "  >     spaces between the marker and the text are still the quote",
     ].join("\n"),
   });
   assert.deepEqual(lessons.map((l) => [l.id, l.text, l.quote, l.source, l.status]), [
     ["H1", "plain `npm ci` fails on this lock", "the user said: plain npm ci fails", "handwritten", "handwritten"],
-    ["H2", "a star bullet is a lesson too", undefined, "handwritten", "handwritten"],
+    ["H2", "a star bullet is a lesson too", "spaces between the marker and the text are still the quote", "handwritten", "handwritten"],
   ]);
 });
 
 test("LESSONS.md parsing: thematic breaks and bold labels are not lessons, and quotes are stripped (F9b)", () => {
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     lessonsFile: [
       "---",
@@ -206,8 +212,29 @@ test("LESSONS.md parsing: thematic breaks and bold labels are not lessons, and q
   );
 });
 
+test("LESSONS.md parsing: a fenced code block's bullets and `- - -` are not lessons (re-review item 14)", () => {
+  // Item 11's fix had no row that fails when undone: a fenced block holds the file's own examples,
+  // and `- - -` is a thematic break, not a rule whose text is a row of dashes.
+  const lessons = lessonsOf({
+    cwd: CWD,
+    lessonsFile: [
+      "- the real rule",
+      "```",
+      "- an example bullet, not a rule",
+      "```",
+      "- - -",
+      "* * *",
+      "- another real rule",
+    ].join("\n"),
+  });
+  assert.deepEqual(lessons.map((l) => [l.id, l.text]), [
+    ["H1", "the real rule"],
+    ["H2", "another real rule"],
+  ]);
+});
+
 test("the file wins a conflict: a store lesson with the same words is replaced by the handwritten one", () => {
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     lessonsFile: "-   plain   npm ci   fails   on   this   lock\n",
     events: [record({ text: "plain npm ci fails on this lock", at: "2026-12-10T10:00:00.000Z" })],
@@ -220,7 +247,7 @@ test("the file wins a conflict: a store lesson with the same words is replaced b
 
 test("the file replaces even a superseded store lesson with the same words", () => {
   const old = record({ text: "old rule", at: "2026-12-10T09:00:00.000Z" });
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     lessonsFile: "- old rule\n",
     events: [
@@ -235,7 +262,7 @@ test("the file replaces even a superseded store lesson with the same words", () 
 });
 
 test("malformed events are skipped, including a non-string text that would otherwise freeze every re-derive", () => {
-  const lessons = project({
+  const lessons = lessonsOf({
     cwd: CWD,
     events: [
       { v: 2, action: "record", text: "future version", cwd: CWD, at: "2026-12-10T10:00:00.000Z" } as unknown as LessonEvent,
@@ -249,7 +276,39 @@ test("malformed events are skipped, including a non-string text that would other
 });
 
 test("a record without text still becomes a lesson (evidence-only gotchas carry their text in evidence)", () => {
-  const lessons = project({ cwd: CWD, events: [record({ text: undefined, type: "gotcha" })] });
+  const lessons = lessonsOf({ cwd: CWD, events: [record({ text: undefined, type: "gotcha" })] });
   assert.equal(lessons.length, 1);
   assert.equal(lessons[0]!.id, idOf(record({})));
+});
+
+test("a foreign retirement is counted, not dropped silently (review item 3)", () => {
+  // A transcript from before mem holds lessons-wiki ids (L9) mem never created: the supersede and
+  // the lift name ids the projection cannot resolve, so the retirements are not applied — but they
+  // are counted and named, so `lessons list` can say so instead of the rules silently coming back.
+  const projection = project({
+    cwd: CWD,
+    events: [
+      record({ action: "supersede", supersedes: "L9", text: "orphan change", at: "2026-12-10T10:00:00.000Z" }),
+      record({ action: "obsolete", target: "L7", at: "2026-12-10T10:30:00.000Z" }),
+      record({ action: "supersede", supersedes: "L9", text: "another orphan", at: "2026-12-10T11:00:00.000Z" }),
+    ],
+  });
+  assert.equal(projection.foreignRetirements.length, 3); // every unresolved retirement, even the repeat
+  assert.deepEqual(projection.foreignRetirements.map((r) => r.target).sort(), ["L7", "L9", "L9"]);
+  assert.deepEqual(projection.foreignRetirements.map((r) => r.at).sort(), ["2026-12-10T10:00:00.000Z", "2026-12-10T10:30:00.000Z", "2026-12-10T11:00:00.000Z"]);
+});
+
+test("a resolved retirement and a foreign one are counted separately", () => {
+  const mine = record({ text: "my rule", at: "2026-12-10T10:00:00.000Z" });
+  const projection = project({
+    cwd: CWD,
+    events: [
+      mine,
+      record({ action: "obsolete", target: idOf(mine), at: "2026-12-10T11:00:00.000Z" }),
+      record({ action: "obsolete", target: "L9", at: "2026-12-10T12:00:00.000Z" }),
+    ],
+  });
+  assert.equal(projection.foreignRetirements.length, 1); // the resolved one is not foreign
+  assert.equal(projection.foreignRetirements[0]!.target, "L9");
+  assert.equal(projection.lessons[0]!.status, "lifted"); // the resolved one still applies
 });
