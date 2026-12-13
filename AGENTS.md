@@ -24,13 +24,13 @@ npm run check-pack     # what npm would publish: nothing test-only, nothing miss
 - `eval/` — headless-pi eval harness: `scenarios/` fixtures, `record.ts` (records session A + session B
   per arm), `score.ts`/`run.ts` (scorer + gate, writes `score-out/report.md`); published transcripts in
   `sessions/`, scored output in `score-out/` (gitignored)
-- `scripts/mem-smoke.ts` — the plan's four smoke scenarios (lesson-to-prompt, handwritten-file,
+- `scripts/mem-smoke.ts` — the plan's four smoke scenarios (lesson-to-prompt, rules-file,
   off-switch, kept-event): real pi, fake model, no network
 - `scripts/check-pack.ts` — the release-path pack check (mirrors pi-longhaul's)
 - `.github/workflows/` — `ci.yml` (test matrix + smoke) and `release.yml` (tag → verify → npm
   trusted publishing → GitHub Release, mirroring pi-longhaul's)
 - `docs/` — the plan, the architecture, the three research briefs, the eval write-up, and the
-  agent setup path; `docs/adr/` — the three build-time ADRs
-- `LESSONS.md` — the operator's own rules for this repo, verbatim; `/lesson` appends to it, and
-  the projection reads it as a second door for Lessons
+  agent setup path; `docs/adr/` — the four build-time ADRs
+- `AGENTS.md` — this file: the operator's own rules for this repo, verbatim; `/lesson` appends to it,
+  and every harness reads it (ADR-0004 retired the separate LESSONS.md door)
 - `pi-compat.json` — pi versions verified against; add an entry per verification, with what was run

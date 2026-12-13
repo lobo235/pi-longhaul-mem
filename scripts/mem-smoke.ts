@@ -6,7 +6,8 @@
  * Scenarios:
  * - lesson-to-prompt (the done gate): both extensions installed, one lesson recorded in a session,
  *   a second session's prompt carries it verbatim.
- * - handwritten-file: LESSONS.md alone renders when the extension is enabled.
+ * - rules-file: /lesson appends a bullet to AGENTS.md, and the harness's context injection carries
+ *   it into the next session's prompt — the user's rules door (ADR-0004).
  * - off-switch: level off → zero injected bytes, zero tool registrations, no bus answer.
  * - kept-event: pi-longhaul's kept query is answered, and the Lesson it accompanied is listed by
  *   the `lessons` tool in the same session.
@@ -35,9 +36,9 @@ const LESSON = "never use mocks in these tests";
 const PROMPT_A = `Record a standing rule for every session: ${LESSON}.`;
 const PROMPT_B = "Say hi.";
 
-/** The handwritten-file scenario's LESSONS.md: one bullet and its quote. */
-const HANDWRITTEN = "the release smoke runs before any tag";
-const HANDWRITTEN_QUOTE = "never tag without the smoke";
+/** The rules-file scenario's rule: /lesson writes it into AGENTS.md, and the harness injects it. */
+const RULES_BULLET = "the release smoke runs before any tag";
+const RULES_QUOTE = "never tag without the smoke";
 
 /** The off-switch scenario's second bullet: nothing may render it while the level is off. */
 const OFF_BULLET = "an off-switch bullet that must not render";
@@ -204,7 +205,9 @@ function runPi(cwd: string, prompt: string, env: NodeJS.ProcessEnv, extensions: 
     "-p", prompt,
     "--model", `${PROVIDER}/${MODEL}`,
     "--agent-dir", env.PI_CODING_AGENT_DIR!,
-    "-ne", "--no-mcp", "-ns", "-np", "-nc", "--offline",
+    // No -nc: the harness's own AGENTS.md discovery is what carries the /lesson bullet into the
+    // next session's prompt (ADR-0004) — the rules-file scenario needs it loaded.
+    "-ne", "--no-mcp", "-ns", "-np", "--offline",
     ...extensions.flatMap((dir) => ["-e", dir]),
   ];
   const child = spawn(process.execPath, [piCli(), ...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
@@ -304,27 +307,34 @@ async function runScenarios(): Promise<Array<{ name: string; outcome: ScenarioOu
     return { failure: null, requests: fake.bodies().length };
   }));
 
-  // 2. handwritten-file — LESSONS.md alone renders when the extension is enabled: no store lesson,
-  //    no session A; the file is the only door.
-  results.push(await scenario("handwritten-file", {}, async ({ cwd, env, extensions, fake }) => {
-    fs.writeFileSync(path.join(cwd, "LESSONS.md"), `# Lessons\n\n- ${HANDWRITTEN}\n> "${HANDWRITTEN_QUOTE}"\n`);
+  // 2. rules-file — /lesson is the user's door (ADR-0004): it appends one bullet to AGENTS.md,
+  //    and the harness's own context injection carries it into the next session's prompt. The
+  //    projection reads no file any more, so what must survive the round trip is the file itself.
+  results.push(await scenario("rules-file", {}, async ({ cwd, env, extensions, fake }) => {
+    await runPi(cwd, `/lesson ${RULES_BULLET}\n> "${RULES_QUOTE}"\n`, env, extensions);
+    const written = fs.readFileSync(path.join(cwd, "AGENTS.md"), "utf8");
+    if (!written.includes(RULES_BULLET)) {
+      return { failure: `/lesson wrote no bullet into AGENTS.md; the file held:\n${written.slice(0, 400)}`, requests: fake.bodies().length };
+    }
     await runPi(cwd, PROMPT_B, env, extensions);
     const turns = fake.bodies().filter((body) => lastUserText(body).includes(PROMPT_B));
     if (turns.length === 0) return { failure: "the session never reached the model", requests: fake.bodies().length };
-    const carried = turns.some((body) => systemText(body).includes(HANDWRITTEN));
-    return { failure: carried ? null : `LESSONS.md alone did not render. The system prompt was:\n${turns.map((body) => systemText(body)).join("\n---\n").slice(0, 2000)}`, requests: fake.bodies().length };
+    const carried = turns.some((body) => systemText(body).includes(RULES_BULLET));
+    return { failure: carried ? null : `AGENTS.md's bullet did not reach the prompt. The system prompt was:\n${turns.map((body) => systemText(body)).join("\n---\n").slice(0, 2000)}`, requests: fake.bodies().length };
   }));
 
-  // 3. off-switch — level off: a store lesson and a LESSONS.md both exist, and the second
-  //    session's prompt carries neither, with no `lessons` tool registered anywhere.
+  // 3. off-switch — level off: a store lesson and an AGENTS.md both exist, and the second
+  //    session's prompt carries neither mem's section nor the tool, with no bus answer. The AGENTS.md
+  //    bullet itself still rides the harness's own injection: the extension claims no keeper, but it
+  //    does not un-inject the user's own file.
   results.push(await scenario("off-switch", { memConfig: '{"level":"off"}\n' }, async ({ cwd, env, extensions, fake }) => {
-    fs.writeFileSync(path.join(cwd, "LESSONS.md"), `# Lessons\n\n- ${OFF_BULLET}\n`);
+    fs.writeFileSync(path.join(cwd, "AGENTS.md"), `# Rules\n\n- ${OFF_BULLET}\n`);
     await runPi(cwd, PROMPT_A, env, extensions); // a store lesson exists by now
     await runPi(cwd, PROMPT_B, env, extensions);
     const bodies = fake.bodies();
     const injected = bodies.some((body) => {
       const text = systemText(body);
-      return text.includes("## Lessons") || text.includes(LESSON) || text.includes(OFF_BULLET);
+      return text.includes("## Lessons") || text.includes(LESSON);
     });
     if (injected) return { failure: "level off still injected memory into the prompt", requests: bodies.length };
     const registered = bodies.some((body) => toolNames(body).includes("lessons"));

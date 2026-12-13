@@ -10,7 +10,6 @@ const off = { level: "off", maxChars: 2000, perLessonChars: 400 } as const;
 function lesson(over: Partial<RenderableLesson> & { id: string; text: string }): RenderableLesson {
   return {
     status: "current",
-    source: "store",
     at: "2026-12-10T10:00:00.000Z",
     quote: undefined,
     type: undefined,
@@ -31,12 +30,11 @@ test("an empty eligible set renders nothing, not a bare header", () => {
   assert.equal(renderLessonsSection([lesson({ id: "L1", text: "old", status: "superseded" })], full), "");
 });
 
-test("full renders the header and every current or handwritten lesson verbatim", () => {
-  // Order is the projection's: the store's section first, the file's below it (D32).
+test("full renders the header and every current lesson verbatim", () => {
+  // Order is the projection's: newest-first (F10); the renderer keeps it (F9c).
   const rendered = renderLessonsSection(
     [
       lesson({ id: "L2", text: "newest rule", quote: "the user's new words" }),
-      lesson({ id: "H1", text: "file rule", source: "handwritten", status: "handwritten" }),
       lesson({ id: "L1", text: "older rule", at: "2026-12-10T09:00:00.000Z" }),
     ],
     full,
@@ -48,23 +46,22 @@ test("full renders the header and every current or handwritten lesson verbatim",
       "- [L2] newest rule",
       '  > "the user\'s new words"',
       "- [L1] older rule",
-      "Repository notes:",
-      "- [H1] file rule",
     ].join("\n"),
   );
 });
 
 test("the renderer keeps the projection's order and does not re-sort by date (F9c)", () => {
-  // File bullets carry a sentinel date, so a re-sort by date lifts repository text above the
-  // evidence-checked store lessons the projection ranked first.
+  // The projection ranks newest-first and the renderer trusts it: a lesson the projection placed
+  // first stays first, whatever its date says — a re-sort would reorder the section under the
+  // session's feet between renders.
   const rendered = renderLessonsSection(
     [
-      lesson({ id: "L1", text: "a verified rule", at: "2026-12-10T10:00:00.000Z" }),
-      lesson({ id: "H1", text: "a repository note", source: "handwritten", status: "handwritten", at: "9999-12-31T23:59:59.999Z" }),
+      lesson({ id: "L1", text: "a ranked-first rule", at: "2026-12-10T09:00:00.000Z" }),
+      lesson({ id: "L2", text: "a ranked-second rule", at: "2026-12-10T12:00:00.000Z" }),
     ],
     full,
   );
-  assert.ok(rendered.indexOf("a verified rule") < rendered.indexOf("a repository note"));
+  assert.ok(rendered.indexOf("a ranked-first rule") < rendered.indexOf("a ranked-second rule"));
 });
 
 test("a quote identical to the text is not rendered twice", () => {
@@ -98,28 +95,20 @@ test("superseded and lifted lessons never inject", () => {
   assert.ok(!rendered.includes("retired"));
 });
 
-test("minimal renders only the repository's own notes, plus a pointer to the tool", () => {
-  // `kept` was a runtime event, so at session start minimal injected nothing (F10). It is defined on
-  // the hand-written file instead: stable, and the one door whose words are the user's own.
-  const rendered = renderLessonsSection(
-    [
-      lesson({ id: "L1", text: "a store rule" }),
-      lesson({ id: "H1", text: "file rule", source: "handwritten", status: "handwritten" }),
-    ],
-    minimal,
-  );
-  assert.ok(rendered.includes("file rule"));
-  assert.ok(!rendered.includes("a store rule"));
-  assert.match(rendered, /`lessons` tool/); // the one-line pointer
+test("minimal renders nothing: the door it rendered is retired (ADR-0004)", () => {
+  // `minimal` used to inject the repository's own notes; with the LESSONS.md door gone (ADR-0004)
+  // there is no file to inject. The tool stays registered and pi-longhaul's kept answer says why
+  // the rule reaches no prompt here.
+  assert.equal(renderLessonsSection([lesson({ id: "L1", text: "a store rule" })], minimal), "");
 });
 
-test("the budget is hard: the footer and the minimal pointer are reserved before the fill", () => {
-  // Measured before: 2033 and 2071 characters of a 2000 budget, because both lines were appended
+test("the budget is hard: the footer is reserved before the fill", () => {
+  // Measured before: 2033 and 2071 characters of a 2000 budget, because the footer was appended
   // after the check.
   const lessons = Array.from({ length: 12 }, (_, i) =>
     lesson({ id: `L${i + 1}`, text: `rule ${i + 1} ${"x".repeat(60)}`, at: `2026-12-${String(10 + i).padStart(2, "0")}T10:00:00.000Z` }),
   );
-  for (const config of [full, minimal, { ...full, maxChars: 400 }]) {
+  for (const config of [full, { ...full, maxChars: 400 }]) {
     const rendered = renderLessonsSection([...lessons].reverse(), config);
     assert.ok(rendered.length <= config.maxChars, `${config.level} at ${config.maxChars}: ${rendered.length}`);
   }

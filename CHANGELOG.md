@@ -4,6 +4,42 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.2.0] - 2026-12-13
+
+### Changed
+
+- **The LESSONS.md door retired (ADR-0004).** The projection's second input is gone: `project()`
+  consumes pi-longhaul's lesson events and nothing else — the file parse, the absorption merge,
+  the `handwritten` status and source, the `H` lessons, and the load-time "bounded read skipped
+  it" warning retire with it. MH-2 (one write path) is unconditional: one door, one projection.
+- `/lesson <text>` survives, redirected: it appends the bullet to the rules file — `rulesFile`,
+  default `AGENTS.md`, the file every harness reads (Claude Code, Codex, pi) — keeping every guard
+  (O_APPEND, the tail byte read from the same fd, the symlink and `.git/` refusals, whitespace
+  collapse). It no longer re-reads or re-projects: the rule reaches later sessions through the
+  harness's own context injection, and this session already has it as the command's result.
+- Config: `lessonsFile` is renamed to `rulesFile` (default `AGENTS.md`). A `lessonsFile` in a
+  config is ignored with a warning naming ADR-0004.
+- `level: "minimal"` injects nothing — the hand-written notes it rendered retired with the door;
+  the tool stays registered and answers kept queries `false` with a one-line reason. `full` and
+  `off` are unchanged.
+- The `lessons` tool's description and `read <id>`'s id example drop the file's words ("and this
+  directory's LESSONS.md", "or H1"); the idle-cost claim is re-measured against the new definition
+  (951 → 913 serialized characters, still ~900).
+- This repo's own rules moved from `LESSONS.md` into `AGENTS.md`; `LESSONS.md` is deleted, and
+  `AGENTS.md` becomes the layout's rules file that `/lesson` appends to.
+
+### Added
+
+- ADR-0004 (docs/adr/0004-retire-lessons-md-door.md); ADR-0002 is marked superseded by it.
+- The `rules-file` smoke scenario replaces `handwritten-file`: `/lesson` appends to `AGENTS.md`
+  and the harness's own context injection carries the bullet into the next session's prompt.
+
+### Notes
+
+- The published eval run (2026-12-11, model qwen4-35b-a3b-ou) predates this release and is
+  replayed, not re-recorded: its fixtures never seeded a `LESSONS.md`, so every scored measure is
+  unchanged by the retirement — the only mutant that touched the file (M12) is now historical.
+
 ## [v0.1.2] - 2026-12-11
 
 ### Changed

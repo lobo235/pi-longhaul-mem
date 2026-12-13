@@ -43,7 +43,7 @@ test("no config files anywhere: off, the defaults", () => {
     level: "off",
     maxChars: 2000,
     perLessonChars: 400,
-    lessonsFile: "LESSONS.md",
+    rulesFile: "AGENTS.md",
     warnings: [],
   });
 });
@@ -53,7 +53,7 @@ test("a user file opts in: level defaults to full", () => {
   assert.equal(config.level, "full");
   assert.equal(config.maxChars, 900);
   assert.equal(config.perLessonChars, 400);
-  assert.equal(config.lessonsFile, "LESSONS.md");
+  assert.equal(config.rulesFile, "AGENTS.md");
 });
 
 test("precedence is per field: project beats user, user beats defaults", () => {
@@ -91,23 +91,35 @@ test("a non-integer maxChars is invalid", () => {
   assert.match(config.warnings[0]!, /maxChars/);
 });
 
-test("a lessonsFile is honoured when it is a non-empty string", () => {
-  const config = loadMemConfig({ ...base, readFile: fakeFs({ [USER]: '{"lessonsFile": "MYLESSONS.md"}' }) });
-  assert.equal(config.lessonsFile, "MYLESSONS.md");
+test("a rulesFile is honoured when it is a non-empty string", () => {
+  const config = loadMemConfig({ ...base, readFile: fakeFs({ [USER]: '{"rulesFile": "MYRULES.md"}' }) });
+  assert.equal(config.rulesFile, "MYRULES.md");
 });
 
-test("a lessonsFile inside .git/ is not the project's file: it falls back with a warning (re-review security 4)", () => {
+test("a lessonsFile is the retired door's key: ignored with a warning naming ADR-0004", () => {
+  const config = loadMemConfig({
+    ...base,
+    readFile: fakeFs({ [USER]: '{"lessonsFile": "MYLESSONS.md", "rulesFile": "KEEP.md"}' }),
+  });
+  assert.equal(config.rulesFile, "KEEP.md", "the live key wins; lessonsFile is ignored");
+  assert.ok(
+    config.warnings.some((w) => w.includes("lessonsFile") && w.includes("0004")),
+    `the deprecation warns and names the ADR: ${config.warnings}`,
+  );
+});
+
+test("a rulesFile inside .git/ is not the project's file: it falls back with a warning (re-review security 4)", () => {
   for (const file of [".git/config", ".git", "hooks/.git/x", ".GIT/config"]) {
-    const config = loadMemConfig({ ...base, readFile: fakeFs({ [USER]: JSON.stringify({ lessonsFile: file }) }) });
-    assert.equal(config.lessonsFile, "LESSONS.md", `${file}: .git is the repository's, not the project's text`);
+    const config = loadMemConfig({ ...base, readFile: fakeFs({ [USER]: JSON.stringify({ rulesFile: file }) }) });
+    assert.equal(config.rulesFile, "AGENTS.md", `${file}: .git is the repository's, not the project's text`);
     assert.ok(config.warnings.some((w) => w.includes(file)), `${file}: the fallback warns`);
   }
 });
 
-test("an empty lessonsFile string is invalid and warns", () => {
-  const config = loadMemConfig({ ...base, readFile: fakeFs({ [USER]: '{"lessonsFile": ""}' }) });
-  assert.equal(config.lessonsFile, "LESSONS.md");
-  assert.match(config.warnings[0]!, /lessonsFile/);
+test("an empty rulesFile string is invalid and warns", () => {
+  const config = loadMemConfig({ ...base, readFile: fakeFs({ [USER]: '{"rulesFile": ""}' }) });
+  assert.equal(config.rulesFile, "AGENTS.md");
+  assert.match(config.warnings[0]!, /rulesFile/);
 });
 
 test("malformed JSON degrades to the defaults plus a warning, never throws", () => {

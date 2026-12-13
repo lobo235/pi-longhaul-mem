@@ -1,6 +1,6 @@
 # pi-longhaul-mem: plan and architecture
 
-> Source of truth: this repository (the estate wiki carries a mirror, captured 2026-12-10).
+> Source of truth: this repository (the estate wiki carries a mirror, captured 2026-12-13).
 > `architecture.md` holds the design details (module shapes, data model, event contracts, failure
 > matrix).
 
@@ -28,7 +28,7 @@ gaps named in the claude and codex briefs.
 | # | Must-have | Where it is answered |
 |---|---|---|
 | MH-1 | **Explicit extraction, not silent capture** — memory is written when something worth remembering happened, by a defined writer. | pi-longhaul's lesson/decision recording is that writer (ADR-0002: code writes facts, the model writes the diff). pi-longhaul-mem adds no second writer for the durable store. |
-| MH-2 | **One write path** — every durable fact enters through exactly one door, so the store cannot fork. | `longhaul:lesson*` / `longhaul:lesson-kept` events → one projection module. A user may also write `LESSONS.md` by hand; the projection merges it (architecture §Data model). |
+| MH-2 | **One write path** — every durable fact enters through exactly one door, so the store cannot fork. | `longhaul:lesson*` / `longhaul:lesson-kept` events → one projection module. Unconditional since ADR-0004: the hand-written `LESSONS.md` door retired, so the projection has exactly one input. (The operator's rules live in `AGENTS.md`, a harness surface — not a projection input.) |
 | MH-3 | **Deterministic injection** — exact known text injected every session, no retrieval luck for the core; bounded by size. | System-prompt section rendered from the projection under a hard token budget; newest/strongest first, rest behind `lessons`. |
 | MH-4 | **A use path the model knows** — the model can pull the full store when the injection is not enough. | The `lessons` tool (list/read) + `longhaul_recall` for per-lesson history. Both registered unconditionally. |
 | MH-5 | **Staleness is handled** — lifted rules retire, superseded lessons are marked, nothing re-injects a withdrawn rule as new. | Lifts (`supersedes`) and retirements are longhaul's; the projection drops superseded text and marks lifted lessons. |
@@ -47,16 +47,16 @@ Four modules, one data flow (details in `architecture.md`):
 ```
 pi session ── pi-longhaul (peer dep) ── emits longhaul:lesson / lesson-text / lesson-kept
                                           │
-                    pi-longhaul-mem  [projection]  ← also reads LESSONS.md (hand-written) and
-                                          │          longhaul store lessons
+                    pi-longhaul-mem  [projection]  ← reads longhaul store lessons
+                                          │          (the file door retired, ADR-0004)
                                           ▼
                                     [render]  bounded, verbatim, newest first
                                           │
                        system prompt section  +  `lessons` tool (list/read)
 ```
 
-- **projection.ts** — the single read model. Consumes the three longhaul channels plus `LESSONS.md`,
-  dedupes, orders, caps. Rebuildable at any time from its inputs; no cache of its own beyond a derived
+- **projection.ts** — the single read model. Consumes the three longhaul channels, dedupes,
+  orders, caps. Rebuildable at any time from its inputs; no cache of its own beyond a derived
   file it can delete and re-render.
 - **inject.ts** — renders the projection into a system-prompt section under `maxChars`, honoring
   `off`/`minimal`/`full` levels (claude brief's "defaults" ask: on by default at `full` for opted-in users).
@@ -67,7 +67,8 @@ pi session ── pi-longhaul (peer dep) ── emits longhaul:lesson / lesson-t
 
 ## Scope
 
-**In (v1):** projection + injection + `lessons` tool + config; LESSONS.md merge; handoff
+**In (v1):** projection + injection + `lessons` tool + config; the hand-written `LESSONS.md` merge
+(retired in 0.2.0, ADR-0004); handoff
 (`longhaul:lesson-kept` consumption; coexistence with lessons-wiki); eval harness with three
 scored questions;
 smoke tests against a fake model (no network); README.
@@ -90,11 +91,13 @@ render under budget; config precedence. Table-driven, like pi-longhaul's `test/`
 
 **2. Smoke (fake model, no network).** Reuse pi-longhaul's `scripts/smoke-harness.ts` pattern: a fake
 OpenAI-compatible server on loopback, fresh agent dir and transcript, allowlisted env. The smokes answer
-the integration question: *do a lesson event, a hand-written LESSONS.md, and a config flip produce the
+the integration question: *do a lesson event, a hand-written rules-file bullet, and a config flip
+produce the
 injected text and the tool answer we expect, in a real pi run?* Scenarios:
 - `lesson-to-prompt`: emit `longhaul:lesson` via a scripted session → next session's system prompt
   contains the verbatim quote.
-- `handwritten-file`: LESSONS.md alone renders when the extension is enabled.
+- `rules-file`: `/lesson` appends to AGENTS.md → the harness's own context injection carries it
+  into the next session's prompt (ADR-0004).
 - `off-switch`: config off → zero injected bytes, zero tool registrations, zero model calls logged.
 - `kept-event`: `longhaul:lesson-kept` marks a lesson kept (no re-prompt), the tool shows it.
 
@@ -130,7 +133,8 @@ contradiction, provenance — each with a number.
 4. **Handoff** — `lesson-kept` consumption; coexistence behavior documented.
 5. **Eval harness** — fixtures, scorer, first scored run; `docs/evaluation.md` written from the run.
 6. **README + ADRs** — one ADR per decision that a reader would question (ADR-0001: no second store;
-   ADR-0002: LESSONS.md merge semantics; ADR-0003: injection level defaults).
+   ADR-0002: LESSONS.md merge semantics, superseded by ADR-0004; ADR-0003: injection level defaults;
+   ADR-0004: retire the LESSONS.md door).
 
 Each step lands with its tests; nothing ships red. Step 5's fixtures are the acceptance gate for the
 whole plan: the must-have table is the scorecard, and `docs/evaluation.md` is the receipt.

@@ -2,7 +2,6 @@ import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isLessonEvent, LESSON_ENTRY_TYPE, type LessonEvent } from "./bus.ts";
-import { insideRoot, readBoundedTextSync } from "./bounded-read.ts";
 
 /**
  * The cross-session read: sessions store every entry as one JSONL transcript, so a lesson a
@@ -114,13 +113,6 @@ async function extractFile(reader: TranscriptReader, path: string): Promise<Extr
     events.push(entry.data);
   }
   return { events };
-}
-
-/** LESSONS.md text, or undefined when the file does not exist, is not this repository's text, or
- *  resolves inside .git/ (the repository's file, not the project's). */
-export async function readLessonsFile(path: string, root: string): Promise<string | undefined> {
-  if ((await insideRoot(path, root)) !== "inside") return undefined;
-  return readBoundedTextSync(path);
 }
 
 /** The surface of SessionManager the real reader needs. */

@@ -10,8 +10,8 @@
  * `systemPromptOptions.sections` in place (D55). A live bus event updates the tool's projection,
  * never the frozen section: the new lesson is already in the conversation as the tool's result.
  *
- * The extension records nothing: every durable fact arrives through pi-longhaul's writer, and
- * LESSONS.md is the user's own second door (ADR-0001/0002).
+ * The extension records nothing: every durable fact arrives through pi-longhaul's writer, and the
+ * operator's rules live in the rules file every harness reads — `/lesson` appends to it (ADR-0004).
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -34,9 +34,8 @@ import {
   type LessonKeptQuery,
   type LessonTextQuery,
 } from "./bus.ts";
-import { createTranscriptReader, readLessonsFile, scanTranscripts, type Entry, type TranscriptReader } from "./cross-session.ts";
-import { appendLessonBullet, READ_CAP } from "./bounded-read.ts";
-import { lstat } from "node:fs/promises";
+import { createTranscriptReader, scanTranscripts, type Entry, type TranscriptReader } from "./cross-session.ts";
+import { appendLessonBullet } from "./bounded-read.ts";
 
 /** The system-prompt section name (pi's section names are `[a-z][a-z0-9_-]*`; wrapped as <lessons>). */
 export const LESSONS_SECTION = "lessons";
@@ -52,17 +51,15 @@ const NOOP_READER: TranscriptReader = {
 
 /**
  * The wiring's injectable surface. Tests pass fakes; the real factory closes over the session's
- * ctx (cwd for the config, the session manager for the transcript reader) and reads LESSONS.md
- * from disk. `seedEvents` carries the live session's own branch lessons: a resumed session's past
- * lessons are in its branch, and the scan covers the same file, so the projection's content
- * dedupe is the guard — nothing is excluded, nothing is double-counted.
+ * ctx (cwd for the config, the session manager for the transcript reader) and appends `/lesson`'s
+ * bullet to the rules file on disk. `seedEvents` carries the live session's own branch lessons: a
+ * resumed session's past lessons are in its branch, and the scan covers the same file, so the
+ * projection's content dedupe is the guard — nothing is excluded, nothing is double-counted.
  */
 export interface MemDeps {
   /** Resolved at load(): the config envelope for this session (cwd + home + file reads). */
   loadConfig: () => LoadOptions;
   reader?: TranscriptReader;
-  /** LESSONS.md text override; the real path reads config.lessonsFile under cwd. */
-  lessonsText?: string;
   seedEvents?: readonly BusLessonEvent[];
   /**
    * Whether this session's transcript is on disk (item 8). `--no-session` pi runs keep none, so a
@@ -73,11 +70,11 @@ export interface MemDeps {
 }
 
 export interface MemRuntime {
-  /** Load the config, scan earlier transcripts, read LESSONS.md, derive the projection. */
+  /** Load the config, scan earlier transcripts, derive the projection. */
   load(ctx?: { ui: { notify(text: string, level?: "error" | "info" | "warning"): void } }): Promise<void>;
   /** A live `longhaul:lesson` bus event: re-derive the projection the `lessons` tool reads. */
   busEvent(event: BusLessonEvent): void;
-  /** `/lesson <text>`: append the bullet to LESSONS.md and re-derive the projection. A non-empty
+  /** `/lesson <text>`: append the bullet to the rules file (AGENTS.md by default). A non-empty
    *  return is the reason nothing was written; empty means the bullet landed. */
   addLesson(text: string): Promise<string>;
   /** Answer pi-longhaul's kept query in place when this host keeps Lessons for that cwd. */
@@ -102,14 +99,13 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
   let config: MemConfig | undefined;
   let cwd = "";
   const events: LessonEvent[] = [...((deps.seedEvents ?? []) as readonly LessonEvent[])];
-  let lessonsFile: string | undefined;
   let lessons: readonly Lesson[] = [];
   let foreignRetirements: readonly ForeignRetirement[] = [];
   /** The session's one render (item 13): set at load() from the scan's lessons, then frozen. */
   let rendered = "";
 
   function reproject(): void {
-    const projection = project({ cwd, events, lessonsFile });
+    const projection = project({ cwd, events });
     lessons = projection.lessons;
     foreignRetirements = projection.foreignRetirements;
   }
@@ -124,27 +120,10 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
       const options = deps.loadConfig();
       cwd = options.cwd;
       config = loadMemConfig(options);
-      // Off is cheap when idle (MH-10): no scan, no file read, nothing rendered.
+      // Off is cheap when idle (MH-10): no scan, nothing rendered.
       if (config.level !== "off") {
         const scan = await scanTranscripts(deps.reader ?? NOOP_READER);
         events.push(...(scan.events as readonly LessonEvent[]));
-        lessonsFile = deps.lessonsText ?? (await readLessonsFile(join(cwd, config.lessonsFile), cwd));
-        // Item 17: the file is there but the bounded read skipped it whole (over cap, a symlink, a
-        // non-regular file) — its bullets reach no prompt and /lesson refuses too. Say so at load,
-        // instead of the silence that made the user believe the file was being read.
-        if (deps.lessonsText === undefined && lessonsFile === undefined) {
-          try {
-            // lstat, not stat: a dangling symlink exists as a link the bounded read refuses, and
-            // stat() follows it to an ENOENT — the user would get no warning at all (re-review).
-            await lstat(join(cwd, config.lessonsFile));
-            ctx?.ui.notify(
-              visible(`${config.lessonsFile} exists but the bounded read skipped it (over the ${READ_CAP / 1024} KiB cap, a symlink, or not a regular file); none of its bullets reach a prompt`),
-              "warning",
-            );
-          } catch {
-            /* absent: the normal first-run case, nothing to warn about */
-          }
-        }
       }
       reproject();
       rendered = render(); // the one render of the session: frozen from here on (item 13)
@@ -161,17 +140,11 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
     },
     async addLesson(text: string): Promise<string> {
       if (!config) return "";
-      const path = join(cwd, config.lessonsFile);
-      // The file is the user's: APPEND one bullet and keep whatever else it holds (ADR-0002). The old
-      // path rewrote `base + bullet` from the copy read at load(), so a file the bounded read
-      // refused (a symlink out, an over-cap file, a non-regular file) became one line, and an edit
-      // made after session start was lost. Appending makes every one of those cases keep its bytes.
-      const notice = await appendLessonBullet(path, cwd, `- ${text}\n`);
-      // Re-read rather than keep the string we wrote: the file on disk is the truth, and another
-      // session may have written to it since load().
-      lessonsFile = deps.lessonsText ?? (await readLessonsFile(path, cwd));
-      reproject(); // the tool's view is live; the frozen section stays frozen (item 13)
-      return notice;
+      const path = join(cwd, config.rulesFile);
+      // The rules file is the user's: APPEND one bullet and keep whatever else it holds. The bullet
+      // reaches later sessions through the harness's own injection of the file (ADR-0004) — the
+      // projection never reads it, so there is nothing to re-derive here.
+      return appendLessonBullet(path, cwd, `- ${text}\n`);
     },
     kept(query: LessonKeptQuery): void {
       // Off answers nothing: the Lesson still goes out, but this host claims no keeper here.
@@ -184,7 +157,7 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
       // true stands: flipping it would drop the Lesson (re-review 8).
       if (config.level === "minimal") {
         if (query.kept === undefined) {
-          Object.assign(query, { kept: false, why: "minimal injects only this directory's own LESSONS.md notes; the rule reaches no prompt here" });
+          Object.assign(query, { kept: false, why: "minimal injects no recorded Lessons; the rule reaches no prompt here" });
         }
         return;
       }
@@ -208,12 +181,11 @@ export function createMemRuntime(deps: MemDeps): MemRuntime {
       if (query.text !== undefined) return; // another listener already answered, and the first answer stands
       if (!config || config.level === "off") return;
       const lesson = lessons.find((candidate) => candidate.id === query.id);
-      // A Lesson pi-longhaul can still retire: current, or handwritten because LESSONS.md holds the
-      // same words (ADR-0002's absorption). Superseded and lifted are retired precisely because
-      // their words no longer bind, and pi-longhaul checks the answer against what a later Lesson
-      // would carry. Leaving an absorbed rule unanswered let an `obsolete` through unchecked and the
-      // rule vanished from every prompt (item 2).
-      if (!lesson || (lesson.status !== "current" && lesson.status !== "handwritten")) return;
+      // A Lesson pi-longhaul can still retire: current only. Superseded and lifted are retired
+      // precisely because their words no longer bind, and pi-longhaul checks the answer against what
+      // a later Lesson would carry. Leaving a current rule unanswered let an `obsolete` through
+      // unchecked and the rule vanished from every prompt (item 2).
+      if (!lesson || lesson.status !== "current") return;
       try {
         Object.assign(query, { text: lesson.text, type: lesson.type });
       } catch {
@@ -263,7 +235,6 @@ export function memFactory(pi: ExtensionAPI, deps: Omit<Partial<MemDeps>, "seedE
     runtime = createMemRuntime({
       loadConfig: deps.loadConfig ?? (() => ({ cwd, homeDir: homedir(), agentDir: getAgentDir() })),
       reader: deps.reader ?? createTranscriptReader(ctx.sessionManager),
-      lessonsText: deps.lessonsText,
       seedEvents: branchLessons(ctx.sessionManager),
       sessionFileExists: ctx.sessionManager.getSessionFile() !== undefined,
     });
@@ -284,10 +255,10 @@ export function memFactory(pi: ExtensionAPI, deps: Omit<Partial<MemDeps>, "seedE
     if (section) event.systemPromptOptions.sections[LESSONS_SECTION] = section;
   });
 
-  // The user's own door into the store: `/lesson <text>` appends a bullet to LESSONS.md, in the
-  // user's own words — the second door ADR-0002 already honours, now without hand-editing.
+  // The user's own door into the rules file: `/lesson <text>` appends a bullet to the file every
+  // harness reads (ADR-0004) — the operator's rules, in the operator's words, in one call.
   pi.registerCommand("lesson", {
-    description: "Add a lesson to this project's LESSONS.md, in your own words",
+    description: "Add a lesson to this project's rules file, in your own words",
     handler: async (args, ctx) => {
       const level = runtime?.config()?.level;
       if (!runtime || level === undefined || level === "off") {
@@ -303,7 +274,7 @@ export function memFactory(pi: ExtensionAPI, deps: Omit<Partial<MemDeps>, "seedE
       }
       const refusal = await runtime.addLesson(lesson);
       ctx.ui.notify(
-        visible(refusal || `Added to ${runtime.config()?.lessonsFile ?? ""} — later sessions will quote it`),
+        visible(refusal || `Added to ${runtime.config()?.rulesFile ?? ""} — every harness reads it`),
         refusal ? "warning" : "info",
       );
     },

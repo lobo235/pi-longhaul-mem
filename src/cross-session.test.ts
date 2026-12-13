@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { scanTranscripts, readLessonsFile, createTranscriptReader, type Entry } from "./cross-session.ts";
+import { scanTranscripts, createTranscriptReader, type Entry } from "./cross-session.ts";
 import type { LessonEvent } from "./bus.ts";
 
 const CWD = "/proj";
@@ -141,39 +141,6 @@ test("a session that fails to open is skipped, not fatal", async () => {
   };
   const result = await scanTranscripts(manager);
   assert.deepEqual(result.events.map((e) => e.text), ["kept"]);
-});
-
-test("readLessonsFile reads a file, returns undefined when absent, and its text when present", async () => {
-  const tmp = await import("node:fs/promises").then((fs) => fs.mkdtemp(join(tmpdir(), "lessons-")));
-  const file = `${tmp}/LESSONS.md`;
-  assert.equal(await readLessonsFile(file, tmp), undefined); // absent
-  await import("node:fs/promises").then((fs) => fs.writeFile(file, "- a rule\n"));
-  assert.equal(await readLessonsFile(file, tmp), "- a rule\n");
-  await import("node:fs/promises").then((fs) => fs.rm(tmp, { recursive: true }));
-});
-
-test("readLessonsFile is bounded: a device, a symlink out of the root, a fifo, and an over-cap file all read as absent", async () => {
-  const fs = await import("node:fs/promises");
-  const tmp = await fs.mkdtemp(join(tmpdir(), "lessons-"));
-  const outside = await fs.mkdtemp(join(tmpdir(), "outside-"));
-  try {
-    await fs.symlink("/dev/zero", join(tmp, "dev.md")); // a device: never a regular file
-    assert.equal(await readLessonsFile(join(tmp, "dev.md"), tmp), undefined);
-    await fs.writeFile(join(outside, "LESSONS.md"), "- a rule\n");
-    await fs.symlink(join(outside, "LESSONS.md"), join(tmp, "escape.md")); // resolves outside the root
-    assert.equal(await readLessonsFile(join(tmp, "escape.md"), tmp), undefined);
-    // Node 26 dropped fs.mkfifo; child_process creates the fifo so the O_NONBLOCK guard is exercised.
-    execFileSync("mkfifo", [join(tmp, "pipe.md")]); // a fifo would block a plain read
-    assert.equal(await readLessonsFile(join(tmp, "pipe.md"), tmp), undefined);
-    await fs.writeFile(join(tmp, "big.md"), "- x\n".repeat(40000)); // over the 64KiB cap
-    assert.equal(await readLessonsFile(join(tmp, "big.md"), tmp), undefined);
-    const ok = join(tmp, "ok.md");
-    await fs.writeFile(ok, "- a rule\n");
-    assert.equal(await readLessonsFile(ok, tmp), "- a rule\n"); // inside the root, within the cap
-  } finally {
-    await fs.rm(tmp, { recursive: true });
-    await fs.rm(outside, { recursive: true });
-  }
 });
 
 test("the real reader lists a session dir's jsonl files and parses their entries", async () => {

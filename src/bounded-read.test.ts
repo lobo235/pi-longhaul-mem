@@ -8,14 +8,14 @@ import { appendLessonBullet, readBoundedTextSync, READ_CAP } from "./bounded-rea
 /** A symlinked final component is refused by both doors on every platform: O_NOFOLLOW is the
  *  atomic refusal on POSIX, but Windows' open() ignores it, so the lstat check is the portable
  *  one (CI: windows-latest failed without it). */
-test("a symlinked LESSONS.md is refused by the read and the write on every platform", async () => {
+test("a symlinked file is refused by the read and the write on every platform", async () => {
   const fs = await import("node:fs/promises");
   const dir = await fs.mkdtemp(join(tmpdir(), "bounded-"));
   try {
     const target = join(dir, "real.md");
     await fs.writeFile(target, "# Lessons\n\n- file rule\n");
     assert.equal(readBoundedTextSync(target), "# Lessons\n\n- file rule\n", "a regular file is still read");
-    const link = join(dir, "LESSONS.md");
+    const link = join(dir, "AGENTS.md");
     await fs.symlink("real.md", link);
     assert.equal(readBoundedTextSync(link), undefined, "the read never follows one: a bullet landed on the target would be read by no session");
     const reason = await appendLessonBullet(link, dir, "- chalk the rule\n");
@@ -36,7 +36,7 @@ test("the cap check counts the newline the append adds: exactly-at-cap refuses, 
   const dir = await fs.mkdtemp(join(tmpdir(), "bounded-cap-"));
   try {
     const bullet = "- chalk the rule\n"; // 17 bytes
-    const path = join(dir, "LESSONS.md");
+    const path = join(dir, "AGENTS.md");
     // No trailing newline, size + bullet == READ_CAP: the newline would land the file at cap+1.
     const body = "x".repeat(READ_CAP - Buffer.byteLength(bullet));
     await fs.writeFile(path, body);

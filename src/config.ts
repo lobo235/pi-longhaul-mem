@@ -17,7 +17,7 @@ export interface MemConfig {
   level: InjectionLevel;
   maxChars: number;
   perLessonChars: number;
-  lessonsFile: string;
+  rulesFile: string;
   warnings: string[];
 }
 
@@ -40,13 +40,14 @@ const LEVELS: readonly InjectionLevel[] = ["off", "minimal", "full"];
 const LEVEL_RANK: Record<InjectionLevel, number> = { off: 0, minimal: 1, full: 2 };
 const DEFAULT_MAX_CHARS = 2000; // about 500 tokens (architecture §Injection)
 const DEFAULT_PER_LESSON_CHARS = 400;
-const DEFAULT_LESSONS_FILE = "LESSONS.md";
+const DEFAULT_RULES_FILE = "AGENTS.md"; // the file every harness reads (ADR-0004)
 
 interface ParsedFile {
   level?: InjectionLevel;
   maxChars?: number;
   perLessonChars?: number;
-  lessonsFile?: string;
+  rulesFile?: string;
+  lessonsFile?: string; // the retired door's key (ADR-0004): parsed only to warn and ignore it
   offFolders?: string[];
 }
 
@@ -81,6 +82,11 @@ function parseFile(text: string, path: string, warnings: string[]): ParsedFile {
     if (typeof lessonsFile === "string" && lessonsFile.trim().length > 0) out.lessonsFile = lessonsFile;
     else warnings.push(`invalid "lessonsFile" value ${JSON.stringify(lessonsFile)} in ${path}; expected a non-empty string`);
   }
+  const rulesFile = record.rulesFile;
+  if (rulesFile !== undefined) {
+    if (typeof rulesFile === "string" && rulesFile.trim().length > 0) out.rulesFile = rulesFile;
+    else warnings.push(`invalid "rulesFile" value ${JSON.stringify(rulesFile)} in ${path}; expected a non-empty string`);
+  }
   const offFolders = record.offFolders;
   if (offFolders !== undefined) {
     if (Array.isArray(offFolders) && offFolders.every((folder) => typeof folder === "string" && folder.trim().length > 0))
@@ -90,12 +96,12 @@ function parseFile(text: string, path: string, warnings: string[]): ParsedFile {
   return out;
 }
 
-/** A lessonsFile resolves against the project and must stay inside it: the file is repository text. */
-function insideRepo(cwd: string, lessonsFile: string): boolean {
+/** A rulesFile resolves against the project and must stay inside it: the file is repository text. */
+function insideRepo(cwd: string, rulesFile: string): boolean {
   // Compare resolved-vs-resolved: on Windows resolve() prefixes a drive onto a POSIX-style
   // cwd, so a raw prefix check against cwd itself misses there.
   const root = resolve(cwd);
-  const resolved = resolve(cwd, lessonsFile);
+  const resolved = resolve(cwd, rulesFile);
   return resolved === root || resolved.startsWith(root + sep) || resolved.startsWith(root + "/");
 }
 
@@ -135,15 +141,16 @@ export function loadMemConfig(options: LoadOptions): MemConfig {
     level: user.level,
     maxChars: user.maxChars,
     perLessonChars: user.perLessonChars,
-    lessonsFile: user.lessonsFile,
+    rulesFile: user.rulesFile,
   };
 
   // The project file only narrows (D32). With no user file there is nothing to narrow: it is
   // skipped whole, so a project file alone never opts a session in.
+  let project: ParsedFile = {};
   if (configured) {
     const projectText = readFile(projectPath);
     if (projectText !== undefined) {
-      const project = parseFile(projectText, projectPath, warnings);
+      project = parseFile(projectText, projectPath, warnings);
       // Level and budgets: a narrower value applies, an equal one is a no-op, a raise is
       // ignored with a warning — the project file tightens the envelope, it never widens it.
       if (project.level !== undefined) {
@@ -158,23 +165,34 @@ export function loadMemConfig(options: LoadOptions): MemConfig {
         if (value < base) values[key] = value;
         else if (value !== base) warnings.push(`"${key}" ${value} in ${projectPath} does not narrow ${base}; keeping ${base}`);
       }
-      // lessonsFile is a pointer, not an envelope: the project file names this repo's file.
-      if (project.lessonsFile !== undefined) values.lessonsFile = project.lessonsFile;
+      // rulesFile is a pointer, not an envelope: the project file names this repo's file.
+      if (project.rulesFile !== undefined) values.rulesFile = project.rulesFile;
     }
   }
 
-  const lessonsFile = values.lessonsFile ?? DEFAULT_LESSONS_FILE;
+  // ADR-0004: lessonsFile was the retired door's key. It is ignored — with a warning naming the
+  // replacement — so a 0.1.x config says so instead of silently pointing at a file mem never reads.
+  for (const [path, value] of [
+    [userPath, user.lessonsFile],
+    [projectPath, project.lessonsFile],
+  ] as const)
+    if (value !== undefined)
+      warnings.push(
+        `"lessonsFile" ${JSON.stringify(value)} in ${path} is ignored since 0.2.0 (ADR-0004): the LESSONS.md door retired — /lesson appends to "rulesFile" (default ${DEFAULT_RULES_FILE}), which every harness reads`,
+      );
+
+  const rulesFile = values.rulesFile ?? DEFAULT_RULES_FILE;
   // .git/ is the repository's, not the project's text (re-review 4): a cloned repo's config file
-  // aiming lessonsFile at .git/config or .git/hooks/pre-commit would append Lessons there.
+  // aiming rulesFile at .git/config or .git/hooks/pre-commit would append Lessons there.
   // Case-insensitive: on macOS and Windows filesystems .GIT/config reaches the same directory.
-  const inGit = lessonsFile.split(/[\\/]/u).some((part) => part.toLowerCase() === ".git");
-  if (inGit || !insideRepo(options.cwd, lessonsFile)) {
+  const inGit = rulesFile.split(/[\\/]/u).some((part) => part.toLowerCase() === ".git");
+  if (inGit || !insideRepo(options.cwd, rulesFile)) {
     warnings.push(
       inGit
-        ? `"lessonsFile" ${JSON.stringify(lessonsFile)} is inside ${options.cwd}'s .git/ directory; using ${DEFAULT_LESSONS_FILE}`
-        : `"lessonsFile" ${JSON.stringify(lessonsFile)} resolves outside ${options.cwd}; using ${DEFAULT_LESSONS_FILE}`,
+        ? `"rulesFile" ${JSON.stringify(rulesFile)} is inside ${options.cwd}'s .git/ directory; using ${DEFAULT_RULES_FILE}`
+        : `"rulesFile" ${JSON.stringify(rulesFile)} resolves outside ${options.cwd}; using ${DEFAULT_RULES_FILE}`,
     );
-    values.lessonsFile = DEFAULT_LESSONS_FILE;
+    values.rulesFile = DEFAULT_RULES_FILE;
   }
 
   // Per-folder off switches (review item 12): PI_LONGHAUL_MEM=off for the exported folder, or an
@@ -205,7 +223,7 @@ export function loadMemConfig(options: LoadOptions): MemConfig {
     level: envOff || folderOff ? "off" : values.level ?? (configured ? "full" : "off"),
     maxChars: values.maxChars ?? DEFAULT_MAX_CHARS,
     perLessonChars: values.perLessonChars ?? DEFAULT_PER_LESSON_CHARS,
-    lessonsFile: values.lessonsFile ?? DEFAULT_LESSONS_FILE,
+    rulesFile: values.rulesFile ?? DEFAULT_RULES_FILE,
     warnings,
   };
 }

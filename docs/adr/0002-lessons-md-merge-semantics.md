@@ -1,5 +1,9 @@
 # LESSONS.md merge semantics: the user's file wins, and is marked
 
+> **Superseded by [ADR-0004](0004-retire-lessons-md-door.md)** (0.2.0): the file door itself
+> retired. Absorption, file-wins-on-conflict, and the `handwritten` mark are all gone with it;
+> operator rules live in `AGENTS.md`. Kept as the record of the decision it replaced.
+
 `LESSONS.md` is the second door into the projection — the claude brief's finding is that users expect a
 readable, editable file, and the codex brief's one-write-path verdict still holds because the file is
 the *user's* hand, not a second model writer. Merge rule: a file bullet whose words a store lesson

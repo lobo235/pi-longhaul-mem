@@ -31,7 +31,7 @@ AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 pi --version
 pi list                                   # installed packages; pi-longhaul-mem and pi-longhaul?
 cat "$AGENT_DIR/pi-longhaul-mem.json" 2>/dev/null   # the opt-in file: present means opted in
-ls .pi-longhaul-mem.json LESSONS.md 2>/dev/null     # the per-directory door and the handwritten file
+ls .pi-longhaul-mem.json AGENTS.md 2>/dev/null     # the per-directory config and the rules file
 echo "${PI_LONGHAUL_MEM-unset}"                    # PI_LONGHAUL_MEM=off switches mem off per folder
 jq '{defaultProvider, defaultModel}' "$AGENT_DIR/settings.json" 2>/dev/null
 ```
@@ -63,8 +63,8 @@ Then work out:
   is counted, warned about at session start, and listed by `lessons list` under
   "Lessons from another keeper". Check for these when recommending "keep mem" (question 3): the
   affected rules came back as current, and only the person knows which id was which.
-- **Existing lessons.** `cat LESSONS.md` if it exists: handwritten bullets are the person's own
-  words and always current. Count them for the summary.
+- **Existing rules.** `cat AGENTS.md` if it exists: its bullets are the person's own
+  words and every harness already reads them. Count them for the summary.
 
 Tell the person what you found in a few lines before asking anything.
 
@@ -79,15 +79,15 @@ Skip every question the detection made irrelevant. Recommended answers are marke
 2. **The opt-in file is missing:** "Write `{}` to `$AGENT_DIR/pi-longhaul-mem.json` to opt in?"
    Recommend yes: the file's presence is the switch, and `{}` means every current lesson is
    injected verbatim under a 2,000-character budget. Offer the narrower alternative —
-   `{"level": "minimal"}` injects only this directory's own LESSONS.md notes — and say that a raise
+   `{"level": "minimal"}` injects nothing (the `lessons` tool stays) — and say that a raise
    above `full` is ignored with a warning.
 3. **A competing keeper was found:** "lessons-wiki also keeps this cwd. Where mem is loaded and on,
    mem wins and lessons-wiki steps aside — the two never double up. Turn mem off for this folder
    instead?" Options: keep mem (recommended — its answers come from this directory's files); turn
    mem off here with `offFolders` or `PI_LONGHAUL_MEM=off` so lessons-wiki keeps it.
-4. **LESSONS.md is missing and they want the handwritten door:** "Seed `LESSONS.md` with a bullet
+4. **AGENTS.md is missing and they want the rules file:** "Seed `AGENTS.md` with a bullet
    per lesson you already state often?" Show them the bullet format (`- <the lesson, in your own
-   words>`, optionally followed by a `> <your quote>` line) and the `/lesson <text>` command that
+   words>`) and the `/lesson <text>` command that
    appends one without hand-editing. Only write what they dictate.
 
 Do not ask about the other keys. Defaults are deliberate.
@@ -109,16 +109,17 @@ pi --list-models > /dev/null
 ```
 
 Then confirm the surface exists without spending a model call: the extension is listed by
-`pi list`, the opt-in file parses, and (if they seeded it) every `LESSONS.md` bullet is a
-`- ` line. A bullet the projection cannot parse is skipped silently, so show the person any line
-that did not parse.
+`pi list`, the opt-in file parses, and (if they seeded it) every `AGENTS.md` bullet is a
+`- ` line. A bullet the harness cannot parse is still injected verbatim, so show the person any line
+that looks wrong.
 
 ## Step 5: Live check (optional, one model call)
 
 Ask first: "Open one session here and ask it what it already knows about this project? It costs
 one model call." Only on a yes: start a pi session in the project directory and ask it to run the
-`lessons` tool's `list` mode. The answer must show the current lessons (and any LESSONS.md
-bullets); an off session shows none, which is the expected answer in that case.
+`lessons` tool's `list` mode. The answer must show the current lessons; an off session shows none,
+which is the expected answer in that case. The `AGENTS.md` rules ride the harness's own injection,
+not the tool's listing.
 
 ## Step 6: Summary
 
