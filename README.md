@@ -12,7 +12,7 @@ reads — and `/lesson` appends to it. No second store. No paraphrase.
 pi install npm:pi-longhaul-mem
 ```
 
-Peer dependency: pi-longhaul (the event source; verified against 1.7.1, 1.7.4, 1.7.5 and 1.7.7) — install both. The plan and
+Peer dependency: pi-longhaul (the event source; verified against 1.7.1, 1.7.4, 1.7.5, 1.7.7 and 1.7.8) — install both. The plan and
 the architecture are the source of truth: [docs/plan.md](docs/plan.md) and
 [docs/architecture.md](docs/architecture.md).
 

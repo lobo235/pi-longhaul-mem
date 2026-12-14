@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [v0.2.3] - 2026-12-14
+
+### Changed
+
+- **pi-longhaul peer lock refreshed from 1.7.7 to 1.7.8.** 1.7.8 is a compat-only release (the
+  pi 1.10.0 devDependency, a pi-compat entry, release metadata); the `longhaul:lesson*` bus
+  contract — the three channel names, LessonEvent/LessonBody v1, and the lesson-text/lesson-kept
+  query shapes — is untouched, and the shipped `^1.7.1` range already covered it. The full battery
+  re-ran green on the pair: typecheck, 143 unit tests, the four smoke scenarios on the packed
+  package with real pi 1.10.0 and a fake model, the six-fixture eval gate, and check-pack. See the
+  amended pi-compat.json entry for what was run.
+
 ## [v0.2.2] - 2026-12-14
 
 ### Changed
