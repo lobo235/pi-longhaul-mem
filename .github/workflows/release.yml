@@ -72,6 +72,19 @@ jobs:
           npm_version="$(npm --version)"
           node -e "const [a,b,c]=process.argv[1].split('.').map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)" "$npm_version" \
             || { echo "npm $npm_version is older than 11.5.1, which trusted publishing needs" >&2; exit 1; }
+      - name: The OIDC claims npm will see
+        # An E404 on publish means npm rejected this token for this package, so print the claims the
+        # trusted-publisher connection has to match: repository, owner, environment, workflow ref.
+        run: |
+          node --input-type=module -e '
+            const url = `${process.env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://registry.npmjs.org/`;
+            const res = await fetch(url, { headers: { Authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` } });
+            const { value } = await res.json();
+            const claims = JSON.parse(Buffer.from(value.split(".")[1], "base64url").toString("utf8"));
+            for (const k of ["iss", "aud", "repository", "repository_owner", "repository_owner_id", "environment", "job_workflow_ref", "workflow_ref", "workflow_sha", "ref", "sha", "run_id", "run_attempt", "actor"])
+              console.log(`${k.padEnd(20)} ${claims[k] ?? "(absent)"}`);
+          ' || echo "claims dump failed"
+
       - name: Publish
         run: |
           version="$(node -p "require('./package.json').version")"
