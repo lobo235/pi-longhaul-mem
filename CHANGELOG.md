@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.2.1] - 2026-12-14
+
+### Added
+
+- `pi.image` gallery preview: the manifest points the Pi package gallery at the
+  infographic (`.github/assets/infographic.png`, shipped in 0.1.1) through its tag URL, so
+  pi-longhaul-mem shows a gallery preview the way pi-longhaul does.
+
+### Fixed
+
+- The npm publish path: 0.2.0's publish had been blocked by an E404 — the trusted-publisher
+  connection carried a stale `repository_id` after the repo was deleted and re-created, so
+  npm's OIDC lookup failed and the registry PUT 404'd. Re-creating the connection let the
+  publish land. This release also ships the `release.yml` diagnostic that prints the OIDC
+  claims on the publish path, so the next trust question is a readout instead of a hunt.
+
 ## [v0.2.0] - 2026-12-13
 
 ### Changed
