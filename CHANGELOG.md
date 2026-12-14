@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.2.2] - 2026-12-14
+
+### Changed
+
+- **Verified against pi 1.10.0.** The vendored `@earendil-works/pi-coding-agent` moves from 1.9.0
+  to 1.10.0 and the pi-longhaul peer lock refreshes from 1.7.5 to 1.7.7. The full battery re-ran
+  green on the pair: typecheck, 143 unit tests, the four smoke scenarios on the packed package
+  with real pi 1.10.0 and a fake model, the six-fixture eval gate, and check-pack. 1.10.0's one
+  breaking change (codemode's `reachesTools` resolving through pending namespaces; late tool
+  registration wanting `pi.registerPendingNamespace()`) does not touch this extension — `lessons`
+  registers through `pi.registerTool` at session start, and nothing here uses codemode.
+  pi-longhaul 1.7.6/1.7.7 only tighten which Lessons the peer sends; the bus contract is
+  untouched. See the new pi-compat.json entry for what was run.
+
 ## [v0.2.1] - 2026-12-14
 
 ### Added
