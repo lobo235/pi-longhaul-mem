@@ -1,4 +1,4 @@
-import test from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,19 @@ import {
 
 const jsonl = (entries: unknown[]): string => entries.map((e) => JSON.stringify(e)).join("\n") + "\n";
 
+/** Every mkdtemp'd directory, removed by the after hook: /tmp is a per-user-limited RAM disk. */
+const tempDirs: string[] = [];
+const tmpDir = async (prefix: string): Promise<string> => {
+  const fs = await import("node:fs/promises");
+  const dir = await fs.mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+};
+after(async () => {
+  const fs = await import("node:fs/promises");
+  await Promise.all(tempDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
+});
+
 const sys = (sections: Record<string, string>): Entry =>
   ({ type: "message", message: { role: "system", content: "", sections } });
 const user = (text: string): Entry =>
@@ -31,7 +44,7 @@ const toolCall = (name: string, args: object): unknown => ({ type: "toolCall", i
 
 const write = async (entries: unknown[]): Promise<string> => {
   const fs = await import("node:fs/promises");
-  const file = join(await fs.mkdtemp(join(tmpdir(), "eval-score-")), "t.jsonl");
+  const file = join(await tmpDir("eval-score-"), "t.jsonl");
   await fs.writeFile(file, jsonl(entries));
   return file;
 };
@@ -45,7 +58,7 @@ const LESSONS = [
 
 test("readTranscript parses entries and skips corrupt lines", async () => {
   const fs = await import("node:fs/promises");
-  const file = join(await fs.mkdtemp(join(tmpdir(), "eval-score-")), "t.jsonl");
+  const file = join(await tmpDir("eval-score-"), "t.jsonl");
   await fs.writeFile(file, `${jsonl([sys({})])}{ corrupt\n`);
   const entries = readTranscript(file);
   assert.equal(entries.length, 1);
