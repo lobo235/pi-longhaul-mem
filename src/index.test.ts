@@ -1,14 +1,25 @@
-import test from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 
 import { createMemRuntime, memFactory, LESSONS_SECTION } from "./index.ts";
 import type { LoadOptions } from "./config.ts";
 import type { Entry, TranscriptReader } from "./cross-session.ts";
 import type { LessonEvent } from "./bus.ts";
+
+/** Every mkdtemp'd directory, removed by the after hook: /tmp is a per-user-limited RAM disk. */
+const tempDirs: string[] = [];
+const tmpDir = async (prefix: string): Promise<string> => {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+};
+after(async () => {
+  await Promise.all(tempDirs.map((d) => rm(d, { recursive: true, force: true })));
+});
 
 /** A fake ExtensionAPI: on() records handlers, registerTool records tools, events is a mini bus. */
 function fakePi() {
@@ -434,7 +445,7 @@ async function realFs(dir: string, files: Record<string, string> = {}) {
 }
 
 test("/lesson appends to AGENTS.md on a real file (item 1)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-"));
+  const dir = await tmpDir("mem-lesson-");
   const fs = await realFs(dir, { "AGENTS.md": "# Rules\n\n- file rule\n" });
   const before = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   const { api, handlers, commands } = fakePi();
@@ -448,7 +459,7 @@ test("/lesson appends to AGENTS.md on a real file (item 1)", async () => {
 });
 
 test("/lesson over a file the bounded read refused keeps every byte (item 1)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-cap-"));
+  const dir = await tmpDir("mem-lesson-cap-");
   const fs = await realFs(dir, { "AGENTS.md": `- ${"x".repeat(100)}\n`.repeat(1000) }); // ~100 KiB: over READ_CAP
   const before = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   const notes: string[] = [];
@@ -462,7 +473,7 @@ test("/lesson over a file the bounded read refused keeps every byte (item 1)", a
 });
 
 test("/lesson over a symlink inside the repo refuses: the read never follows one either (item 1)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-link-"));
+  const dir = await tmpDir("mem-lesson-link-");
   const fs = await realFs(dir, { "real.md": "# Lessons\n\n- file rule\n" });
   await fs.symlink("real.md", join(dir, "AGENTS.md"));
   const notes: string[] = [];
@@ -476,9 +487,9 @@ test("/lesson over a symlink inside the repo refuses: the read never follows one
 });
 
 test("/lesson over a symlink out of the repo writes nothing to the target (item 1)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-out-"));
+  const dir = await tmpDir("mem-lesson-out-");
   const fs = await realFs(dir, { "real.md": "# Lessons\n\n- file rule\n" });
-  const outside = await mkdtemp(join(tmpdir(), "mem-lesson-away-"));
+  const outside = await tmpDir("mem-lesson-away-");
   await fs.writeFile(join(outside, "AGENTS.md"), "# Elsewhere\n\n- other rule\n");
   await fs.symlink(join(outside, "AGENTS.md"), join(dir, "AGENTS.md"));
   const { api, handlers, commands } = fakePi();
@@ -491,7 +502,7 @@ test("/lesson over a symlink out of the repo writes nothing to the target (item 
 test("/lesson over a symlinked .git directory refuses: the repository's file is not the project's (re-review A)", async () => {
   // `meta -> .git` puts .git/config past the config.ts text check (the config never names .git
   // literally); the append must refuse it in insideRoot, or git dies on a "bad config line".
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-git-"));
+  const dir = await tmpDir("mem-lesson-git-");
   const fs = await realFs(dir);
   await fs.mkdir(join(dir, ".git"), { recursive: true });
   await fs.writeFile(join(dir, ".git/config"), "[core]\n\trepositoryformatversion = 0\n");
@@ -507,7 +518,7 @@ test("/lesson over a symlinked .git directory refuses: the repository's file is 
 });
 
 test("/lesson survives an edit made after session start, and two sessions both land (item 1)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-race-"));
+  const dir = await tmpDir("mem-lesson-race-");
   const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n" });
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
@@ -520,7 +531,7 @@ test("/lesson survives an edit made after session start, and two sessions both l
 });
 
 test("/lesson over a non-regular file (a directory) writes nothing and does not hang (item 1)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-fifo-"));
+  const dir = await tmpDir("mem-lesson-fifo-");
   const fs = await realFs(dir);
   await fs.mkdir(join(dir, "AGENTS.md")); // a non-regular file: the read refused it, so the write must too
   const { api, handlers, commands } = fakePi();
@@ -531,7 +542,7 @@ test("/lesson over a non-regular file (a directory) writes nothing and does not 
 });
 
 test("/lesson with empty args writes nothing", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-empty-"));
+  const dir = await tmpDir("mem-lesson-empty-");
   const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n" });
   const before = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   const { api, handlers, commands } = fakePi();
@@ -542,7 +553,7 @@ test("/lesson with empty args writes nothing", async () => {
 });
 
 test("off: /lesson records nothing", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-off-"));
+  const dir = await tmpDir("mem-lesson-off-");
   const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n" });
   const before = await fs.readFile(join(dir, "AGENTS.md"), "utf8");
   const { api, handlers, commands } = fakePi();
@@ -556,7 +567,7 @@ test("off: /lesson records nothing", async () => {
 });
 
 test("/lesson creates AGENTS.md when the folder has none (re-review security 1)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-create-"));
+  const dir = await tmpDir("mem-lesson-create-");
   const fs = await realFs(dir); // no AGENTS.md at all: the first /lesson must create it, as 0.1.1 did
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
@@ -566,7 +577,7 @@ test("/lesson creates AGENTS.md when the folder has none (re-review security 1)"
 });
 
 test("/lesson over a file whose last byte is not a newline separates the bullet (re-review security 3)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-tail-"));
+  const dir = await tmpDir("mem-lesson-tail-");
   const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n\n- file rule" }); // the file ends without a newline
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
@@ -577,7 +588,7 @@ test("/lesson over a file whose last byte is not a newline separates the bullet 
 });
 
 test("/lesson's notify strips control and bidi characters from the lessonsFile (re-review security 5)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-bidi-"));
+  const dir = await tmpDir("mem-lesson-bidi-");
   await realFs(dir);
   const notes: string[] = [];
   const capture = (text: string): void => { notes.push(text); };
@@ -693,7 +704,7 @@ test("--no-session does not overwrite an earlier listener's kept:true (re-review
 
 /** Load with a real dir (optionally holding files) and capture every notify: the item 17 door. */
 async function loadNotes(files: Record<string, string> | null): Promise<string[]> {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-skip-"));
+  const dir = await tmpDir("mem-lesson-skip-");
   if (files) await realFs(dir, files);
   const notes: string[] = [];
   const { api, handlers } = fakePi();
@@ -713,7 +724,7 @@ test("the retired door: an over-cap AGENTS.md warns nothing at load (item 17)", 
 test("a dangling AGENTS.md symlink warns nothing: the door is retired (item 17)", async () => {
   // The bounded read is no longer at load's door, so nothing probes the rules file at all: a
   // dangling link warns nothing (and a real AGENTS.md would warn nothing either).
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-dangling-"));
+  const dir = await tmpDir("mem-lesson-dangling-");
   const fs = await import("node:fs/promises");
   await fs.symlink("nowhere.md", join(dir, "AGENTS.md"));
   const notes: string[] = [];
@@ -724,7 +735,7 @@ test("a dangling AGENTS.md symlink warns nothing: the door is retired (item 17)"
 });
 
 test("/lesson collapses newlines: one call is one bullet (item 18)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mem-lesson-nl-"));
+  const dir = await tmpDir("mem-lesson-nl-");
   const fs = await realFs(dir, { "AGENTS.md": "# Lessons\n" });
   const { api, handlers, commands } = fakePi();
   memFactory(api, { loadConfig: () => ({ cwd: dir, homeDir: homedir(), agentDir: getAgentDir(), readFile: () => "{}" }), reader: fakeReader({}) });
