@@ -208,7 +208,9 @@ async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const only = args.includes("--fixture") ? args[args.indexOf("--fixture") + 1] : undefined;
   const forceRecord = args.includes("--record");
-  const modelId = args.includes("--model") ? args[args.indexOf("--model") + 1] : "qwen4-35b-a3b-ou";
+  // The operator's Pi provider role name (ADR-0040): callers name a role, never a model. The old
+  // model-name alias is gone from the agent dir's models.json, so it can no longer serve as default.
+  const modelId = args.includes("--model") ? args[args.indexOf("--model") + 1] : "homelab-ai";
   const fixtures = fs
     .readdirSync(scenariosDir)
     .filter((f) => f.endsWith(".json"))

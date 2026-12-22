@@ -23,7 +23,7 @@ npm run check-pack     # what npm would publish: nothing test-only, nothing miss
 - `src/` — projection, render/inject, `lessons` tool, config (module shapes in docs/architecture.md)
 - `eval/` — headless-pi eval harness: `scenarios/` fixtures, `record.ts` (records session A + session B
   per arm), `score.ts`/`run.ts` (scorer + gate, writes `score-out/report.md`); published transcripts in
-  `sessions/`, scored output in `score-out/` (gitignored)
+  `sessions/`, scored output in `score-out/` (tracked: the gate's own evidence)
 - `scripts/mem-smoke.ts` — the plan's four smoke scenarios (lesson-to-prompt, rules-file,
   off-switch, kept-event): real pi, fake model, no network
 - `scripts/check-pack.ts` — the release-path pack check (mirrors pi-longhaul's)
