@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The eval driver's default model is now `homelab-ai`, the operator's Pi provider role name.**
+  The provider moved to role names (ADR-0040): callers name a role, never a model, and the agent
+  dir's `models.json` no longer lists the old model-name alias, so `node eval/record.ts` with no
+  `--model` would have failed its lookup. The two pi-compat.json entries that named the alias follow
+  suit; docs/evaluation.md and CHANGELOG history keep the old name as the record of what served
+  then, and the published transcripts (recorded 2026-12-11 under the old name) stay valid unchanged.
+
 ## [v0.2.3] - 2026-12-14
 
 ### Changed
