@@ -15,6 +15,19 @@ All notable changes to this project are documented here. The format follows
   suit; docs/evaluation.md and CHANGELOG history keep the old name as the record of what served
   then, and the published transcripts (recorded 2026-12-11 under the old name) stay valid unchanged.
 
+## [v0.2.4] - 2026-12-22
+
+### Changed
+
+- **Verified against pi 1.11.0.** The vendored `@earendil-works/pi-coding-agent` moves from 1.10.0
+  to 1.11.0; the pi-longhaul peer lock stays at 1.7.8 (the `^1.7.1` range now reaches 1.7.10, but no
+  peer refresh was needed). The full battery re-ran green on the pair: typecheck, 143 unit tests,
+  the four smoke scenarios on the packed package with real pi 1.11.0 and a fake model, the
+  six-fixture eval gate, and check-pack. 1.11.0's changes are models, UI and path handling
+  (decision/image model types, Radius defaults, Unicode-space paths, codemode wording); no extension
+  API this package uses moved, so no source or test change was needed. See the new pi-compat.json
+  entry for what was run.
+
 ## [v0.2.3] - 2026-12-14
 
 ### Changed

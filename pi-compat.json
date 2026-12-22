@@ -22,6 +22,17 @@
         "npm run eval:score on the recorded fixtures (cross-session re-recorded 2026-12-22 under the homelab-ai role name; the other five replayed from the 2026-12-11 recording): six fixtures, gate pass — fidelity 8/8, zero pollution overruns, zero drift, zero startup model calls (docs/evaluation.md)",
         "npm run check-pack: the package npm would publish is complete (13 files, nothing test-only, nothing missing)"
       ]
+    },
+    {
+      "pi": "1.11.0",
+      "date": "2026-12-22",
+      "how": [
+        "npm ci + npm test on the vendored pi 1.11.0: typecheck green, 143 unit tests pass (config precedence and degradation, projection merge/dedupe/order/retirements, injection budget and verbatim rendering, the /lesson command, render-once and coexistence)",
+        "pi-longhaul peer 1.7.8, the lock `npm install` kept from 0.2.3 (the ^1.7.1 range now reaches 1.7.10, but no peer refresh was needed for this verification): the bus contract is untouched — the three longhaul:lesson* channel names, LessonEvent/LessonBody v1, and the lesson-text/lesson-kept query shapes",
+        "npm run smoke on the packed package with real pi 1.11.0 and a fake model: the extension loads clean (no load errors or warnings) and all four scenarios ok (lesson-to-prompt, rules-file, off-switch, kept-event). 1.11.0's changes are models, UI and path handling (decision/image model types, Radius defaults, Unicode-space paths, codemode wording); no extension API this package uses moved, so no source or test change was needed",
+        "npm run eval:score on the recorded fixtures (cross-session re-recorded 2026-12-22 under the homelab-ai role name; the other five replayed from the 2026-12-11 recording): six fixtures, gate pass — fidelity 8/8, zero pollution overruns, zero drift, zero startup model calls (docs/evaluation.md)",
+        "npm run check-pack: the package npm would publish is complete (13 files, nothing test-only, nothing missing)"
+      ]
     }
   ]
 }
